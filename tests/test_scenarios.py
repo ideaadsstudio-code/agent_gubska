@@ -442,7 +442,7 @@ async def test_daily_summary(env):
     await env.client_says("Hi")
     await env.service.daily_summary()
     summary = env.tg.texts()[-1]
-    assert "Сводка" in summary and "Диалогов: 1" in summary and "$" in summary
+    assert "сводка" in summary and "Диалогов: 1" in summary and "$" in summary
 
 
 async def test_page_token_not_refreshed_in_facebook_mode(env, settings):

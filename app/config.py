@@ -88,6 +88,7 @@ class Settings:
     system_prompt_path: str = str(BASE_DIR / "prompts" / "system.md")
     knowledge_base_path: str = str(BASE_DIR / "knowledge" / "knowledge_base.md")
     studio_name: str = "the studio"
+    bot_name: str = "IdeAAds"  # название сервиса: админка, Telegram, политика конфиденциальности (не для клиентов студий)
     public_url: str = ""  # https://<домен>; на Railway берётся из RAILWAY_PUBLIC_DOMAIN
     playground_token: str = ""  # пароль тестового чата /playground; пусто: страница выключена
     admin_token: str = ""  # пароль служебных страниц; пусто: используется PLAYGROUND_TOKEN
@@ -129,6 +130,7 @@ class Settings:
         s.summary_hour_utc = int(os.getenv("SUMMARY_HOUR_UTC", s.summary_hour_utc))
         s.db_path = os.getenv("DB_PATH", s.db_path)
         s.studio_name = os.getenv("STUDIO_NAME", s.studio_name)
+        s.bot_name = os.getenv("BOT_NAME", s.bot_name)
         s.privacy_contact = os.getenv("PRIVACY_CONTACT", "")
         s.public_url = os.getenv("PUBLIC_URL", "")
         if not s.public_url and os.getenv("RAILWAY_PUBLIC_DOMAIN"):

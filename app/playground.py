@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import dataclasses
+import html
 import hmac
 import itertools
 import time
@@ -107,7 +108,7 @@ def build_router(settings: Settings, agent: Agent, classifier: TopicClassifier |
     async def page():
         if not settings.playground_token:
             raise HTTPException(status_code=404)
-        return PAGE
+        return PAGE.replace("__BRAND__", html.escape(settings.bot_name))
 
     @router.post("/playground/api/message")
     async def message(body: MessageIn) -> dict[str, Any]:
@@ -149,7 +150,7 @@ def build_router(settings: Settings, agent: Agent, classifier: TopicClassifier |
 PAGE = """<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Тестовый чат</title>
+<title>Тестовый чат · __BRAND__</title>
 <style>
 :root{--bg:#f6f5f2;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--me:#0a66ff;--me-text:#fff;--bot:#ececec;--note:#fff6dc;--note-text:#5c4500;--border:#ddd}
 @media (prefers-color-scheme: dark){:root{--bg:#121214;--card:#1c1c1f;--text:#f2f2f3;--muted:#9a9aa1;--me:#3a82ff;--bot:#2a2a2e;--note:#3a3220;--note-text:#f3dfa8;--border:#333}}
@@ -168,7 +169,7 @@ form{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--border);b
 textarea{flex:1;font:inherit;resize:none;border:1px solid var(--border);border-radius:12px;padding:9px 12px;background:var(--bg);color:var(--text);min-height:42px;max-height:140px}
 #send{background:var(--me);color:#fff;border:none}
 </style></head><body>
-<header><div><b>Тестовый чат с ботом</b><small>Вы пишете как клиент. В Instagram ничего не уходит.</small></div>
+<header><div><b>__BRAND__ · тестовый чат</b><small>Вы пишете как клиент. В Instagram ничего не уходит.</small></div>
 <button id="reset" type="button">Новый диалог</button></header>
 <div id="log" aria-live="polite"></div>
 <form id="f"><textarea id="t" rows="1" placeholder="Сообщение…" required></textarea><button id="send">Отправить</button></form>

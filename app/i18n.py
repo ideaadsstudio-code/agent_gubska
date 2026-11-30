@@ -144,6 +144,12 @@ def remember(request: Request, response: Response) -> Response:
     return response
 
 
+def brand(request: Request | None) -> str:
+    """Название сервиса (BOT_NAME) — заголовок FastAPI-приложения."""
+    title = getattr(getattr(request, "app", None), "title", "") if request else ""
+    return title if title and title != "FastAPI" else "IdeAAds"
+
+
 def switcher(request: Request) -> str:
     """Ссылки RU / EN на ту же страницу с теми же параметрами."""
     current = lang_of(request)
@@ -153,4 +159,5 @@ def switcher(request: Request) -> str:
         query = "&".join(f"{k}={quote(v)}" for k, v in {**params, "lang": code}.items())
         label = code.upper()
         parts.append(f"<b>{label}</b>" if code == current else f'<a href="{request.url.path}?{query}">{label}</a>')
-    return f'<div class="lang">{" · ".join(parts)}</div>'
+    return (f'<div class="lang">{" · ".join(parts)}</div>'
+            f'<div class="brand">{brand(request)}</div>')

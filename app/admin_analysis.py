@@ -24,7 +24,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .classifier import TopicClassifier
 from .config import Settings
-from .i18n import lang_of, remember, switcher, t
+from .i18n import brand, lang_of, remember, switcher, t
 from .history_analysis import Message, Thread, analyze_threads, estimate, find_owner, read_export
 from .service import Service
 from .telegram import esc
@@ -134,7 +134,7 @@ class AnalysisRunner:
 def _page(body: str, request: Request | None = None) -> HTMLResponse:
     lang = lang_of(request) if request else "ru"
     html = f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{t(lang, 'an_title')}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{t(lang, 'an_title')} · {brand(request)}</title>
 <style>
 :root{{--bg:#f6f5f2;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--accent:#0a66ff;--border:#ddd;--warn:#b25000}}
 @media (prefers-color-scheme: dark){{:root{{--bg:#121214;--card:#1c1c1f;--text:#f2f2f3;--muted:#9a9aa1;--accent:#3a82ff;--border:#333;--warn:#ffb067}}}}
@@ -149,6 +149,7 @@ button{{background:var(--accent);color:#fff;border:0;cursor:pointer}}
 input[type=number]{{border:1px solid var(--border);background:var(--bg);color:var(--text);width:110px}}
 label{{margin-right:12px}} h2{{margin-top:0}}
 .lang{{float:right;font-size:14px;margin-top:6px}} .lang a{{color:var(--accent)}}
+.brand{{font-weight:700;letter-spacing:.02em;color:var(--accent);margin-bottom:8px}}
 </style></head><body><main>{switcher(request) if request else ""}{body}</main></body></html>"""
     response = HTMLResponse(html)
     return remember(request, response) if request else response

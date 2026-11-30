@@ -85,7 +85,7 @@ def create_app(settings: Settings | None = None, service: Service | None = None,
             task.cancel()
         await service.drain()
 
-    app = FastAPI(title="Tattoo Instagram agent", lifespan=lifespan)
+    app = FastAPI(title=settings.bot_name, lifespan=lifespan)
     app.state.service = service
     app.include_router(build_playground(settings, service.agent, service.classifier, service.db))
     app.include_router(build_ig_auth(settings, service))
@@ -132,16 +132,21 @@ def create_app(settings: Settings | None = None, service: Service | None = None,
         await service.handle_telegram(await request.json())
         return {"ok": True}
 
+    legal_style = ("body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 16px;"
+                   "line-height:1.55;color:#1d1d1f;background:#fff}"
+                   "@media (prefers-color-scheme: dark){body{color:#f2f2f3;background:#121214}a{color:#7aa7ff}}")
+
     @app.get("/data-deletion", response_class=HTMLResponse)
     async def data_deletion():
+        name = esc(settings.bot_name)
         contact = f" or email {esc(settings.privacy_contact)}" if settings.privacy_contact else ""
-        return f"""<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Data Deletion</title>
-<style>body{{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 16px;line-height:1.55}}</style>
-</head><body>
+        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{name} — Data Deletion</title>
+<style>{legal_style}</style></head><body>
 <h1>How to delete your data</h1>
-<p>{esc(settings.studio_name)} keeps your Instagram conversation with us for up to {settings.retention_days} days, then deletes it automatically.</p>
-<p>To delete it sooner, send us a Direct message on Instagram saying "delete my data"{contact}.
+<p>{name} is the AI assistant service that tattoo studios use to answer Instagram Direct messages. Each studio keeps
+its conversations with clients for up to {settings.retention_days} days, after which they are deleted automatically.</p>
+<p>To delete your data sooner, send the studio a Direct message on Instagram saying "delete my data"{contact}.
 A person from the studio will delete your conversation, the images you sent and any booking request within 30 days
 and confirm it to you.</p>
 <p>If you delete a single message in Instagram, we delete our copy of it automatically.</p>
@@ -150,28 +155,31 @@ and confirm it to you.</p>
 
     @app.get("/privacy", response_class=HTMLResponse)
     async def privacy():
+        name = esc(settings.bot_name)
         contact = f"<p>Contact: {esc(settings.privacy_contact)}</p>" if settings.privacy_contact else ""
-        return f"""<!doctype html><html><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Privacy Policy</title>
-<style>body{{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 16px;line-height:1.55}}</style>
-</head><body>
-<h1>Privacy Policy</h1>
-<p>This policy describes how {esc(settings.studio_name)} handles messages sent to our Instagram account.</p>
+        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{name} — Privacy Policy</title>
+<style>{legal_style}</style></head><body>
+<h1>{name} Privacy Policy</h1>
+<p>{name} is an AI assistant service operated by Ideaadsstudio. Tattoo studios use it to answer messages sent to their
+Instagram accounts. This policy explains how messages to those studios are handled. Each studio is responsible for its
+clients' data; {name} processes it on the studio's behalf.</p>
 <h2>What we process</h2>
-<p>When you message us on Instagram, we receive your Instagram-scoped ID, username, and the content of your messages,
-including images you send. An AI assistant helps answer your questions; a person from the studio can take over at any time.
+<p>When you message a studio on Instagram, we receive your Instagram-scoped ID, username, and the content of your messages,
+including images you send. An AI assistant helps answer your questions, and a person from the studio can take over at any time.
 Write "human" to talk to a person.</p>
 <h2>Why</h2>
-<p>To answer your questions, prepare booking requests, and pass your request to the studio manager.</p>
+<p>To answer your questions about the studio's services, prepare booking requests, and pass your request to the studio's staff.</p>
 <h2>Service providers</h2>
-<p>Messages are processed by Meta (Instagram), Anthropic (AI model provider) and Telegram (internal notifications to our manager).
-We do not use your messages to train AI models.</p>
+<p>Messages are processed by Meta (Instagram), Anthropic (AI model provider), Railway (hosting) and Telegram (internal
+notifications to the studio's staff). We do not use your messages to train AI models.</p>
 <h2>Retention and deletion</h2>
 <p>Conversations are kept for up to {settings.retention_days} days and then deleted. If you delete a message in Instagram,
-we delete it from our records. You can ask us to delete your data at any time by messaging us.</p>
+we delete it from our records. You can ask the studio to delete your data at any time by messaging it.
+See <a href="/data-deletion">how to delete your data</a>.</p>
 <h2>Personal conversations</h2>
 <p>The assistant answers only conversations about tattoo services. Other conversations with the artist are not answered
-by the assistant and their content is not stored. The first messages of a new conversation are checked automatically to decide this.</p>
+by the assistant, and their content is not stored. The first messages of a new conversation are checked automatically to decide this.</p>
 <h2>Payments</h2>
 <p>We never ask for card numbers or identity documents in chat.</p>
 {contact}

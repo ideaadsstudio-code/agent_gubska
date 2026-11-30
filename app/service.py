@@ -1002,7 +1002,7 @@ class Service:
             per_account.append(f"• {esc(acc.label)} ({mode}): диалогов {row['d'] or 0}, сообщений клиентов {row['c'] or 0}")
         accounts_block = ("\n\n<b>По аккаунтам</b>\n" + "\n".join(per_account)) if len(per_account) > 1 else ""
         await self._tg_default.send(
-            f"📊 <b>Сводка за {day}</b>\n"
+            f"📊 <b>{esc(self.settings.bot_name)} · сводка за {day}</b>\n"
             f"Диалогов: {dialogs}\n"
             f"Сообщений: клиентов {counts.get('client', 0)}, бота {counts.get('bot', 0)}, менеджера {counts.get('manager', 0)}\n"
             f"Эскалаций: {self.db.kv_get(f'escalations:{day}', '0')}, заявок на запись: {bookings}\n"
@@ -1090,6 +1090,20 @@ class Service:
                 log.info("telegram webhook set")
             except Exception:
                 log.exception("telegram setWebhook failed")
+        if self.settings.telegram_bot_token and self.settings.bot_name:
+            name = self.settings.bot_name
+            try:
+                changed = await self._tg_default.set_profile(
+                    name,
+                    f"{name}: AI assistant for tattoo studios' Instagram Direct. Sends drafts, booking requests "
+                    "and alerts to the studio team.",
+                    f"{name}: Instagram Direct assistant for tattoo studios",
+                )
+                if changed:
+                    log.info("telegram bot profile updated: %s", ", ".join(changed))
+            except Exception:
+                # Telegram ограничивает частоту setMyName; имя не критично для работы.
+                log.warning("telegram bot profile not updated", exc_info=True)
         default = self.db.get_account(1)
         if self.settings.ig_access_token or self.db.kv_get("ig_token") or (default and default.page_token):
             try:

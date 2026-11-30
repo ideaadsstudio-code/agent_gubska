@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .config import Settings
 from .db import Account
-from .i18n import lang_of, remember, switcher, t
+from .i18n import brand, lang_of, remember, switcher, t
 from .service import Service
 from .telegram import esc
 
@@ -98,7 +98,7 @@ def _page(title: str, body: str, request: Request | None = None) -> HTMLResponse
     lang = lang_of(request) if request else "ru"
     switch = switcher(request) if request else ""
     html = f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(title)}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(title)} · {brand(request)}</title>
 <style>
 :root{{--bg:#f6f5f2;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--accent:#0a66ff;--border:#ddd;--ok:#1a7f37;--warn:#b25000}}
 @media (prefers-color-scheme: dark){{:root{{--bg:#121214;--card:#1c1c1f;--text:#f2f2f3;--muted:#9a9aa1;--accent:#3a82ff;--border:#333;--ok:#4ac26b;--warn:#ffb067}}}}
@@ -112,6 +112,7 @@ textarea{{width:100%;min-height:420px;font:13px/1.45 ui-monospace,monospace}}
 .row{{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}} .acc-name{{font-weight:600;font-size:16px}}
 .stats{{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}} .stats b{{font-size:16px}}
 .lang{{float:right;font-size:14px;margin-top:6px}} .lang a{{color:var(--accent)}}
+.brand{{font-weight:700;letter-spacing:.02em;color:var(--accent);margin-bottom:8px}}
 </style></head><body><main>{switch}{body}</main></body></html>"""
     response = HTMLResponse(html)
     return remember(request, response) if request else response

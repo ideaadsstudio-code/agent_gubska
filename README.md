@@ -1,6 +1,6 @@
-# Tattoo Instagram AI agent
+# IdeAAds
 
-AI-агент отвечает клиентам тату-мастера в Instagram Direct. Решения и правила описаны в [CLAUDE.md](CLAUDE.md).
+IdeAAds — AI-агент агентства Ideaadsstudio: отвечает клиентам тату-мастера в Instagram Direct. Решения и правила описаны в [CLAUDE.md](CLAUDE.md).
 
 ## Запуск локально
 

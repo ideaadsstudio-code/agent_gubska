@@ -176,6 +176,31 @@ async def test_register_webhooks(env, settings):
     await env.service.register_webhooks()
     assert ("tg", "https://bot.example/webhooks/telegram", "tg-secret") in calls
     assert ("ig", None) in calls  # поля по умолчанию для режима выбирает клиент
+    assert env.tg.profile[0] == "IdeAAds"
+
+
+async def test_telegram_profile_changes_only_what_differs():
+    from app.telegram import TelegramClient
+
+    calls = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        method = request.url.path.rsplit("/", 1)[-1]
+        calls.append(method)
+        current = {"getMyName": {"name": "Old bot"}, "getMyDescription": {"description": "D"},
+                   "getMyShortDescription": {"short_description": "S"}}
+        return httpx.Response(200, json={"ok": True, "result": current.get(method, True)})
+
+    tg = TelegramClient("t", "1", http=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    assert await tg.set_profile("IdeAAds", "D", "S") == ["name"]
+    assert "setMyName" in calls and "setMyDescription" not in calls and "setMyShortDescription" not in calls
+
+
+def test_legal_pages_name_the_service(env):
+    client = make_client(env)
+    privacy = client.get("/privacy").text
+    assert "IdeAAds Privacy Policy" in privacy and "Ideaadsstudio" in privacy
+    assert "IdeAAds" in client.get("/data-deletion").text
 
 
 async def test_refresh_error_does_not_leak_token():

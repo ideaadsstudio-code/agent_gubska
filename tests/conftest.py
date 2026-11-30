@@ -116,6 +116,10 @@ class FakeTG:
     async def answer_callback(self, callback_id: str, text: str = "") -> None:
         self.answers.append(text)
 
+    async def set_profile(self, name: str, description: str, short_description: str) -> list[str]:
+        self.profile = (name, description, short_description)
+        return ["name"]
+
     def texts(self) -> list[str]:
         return [m["text"] for m in self.sent]
 

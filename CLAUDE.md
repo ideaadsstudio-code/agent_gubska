@@ -1,4 +1,4 @@
-# Tattoo Instagram AI agent
+# IdeAAds — Tattoo Instagram AI agent
 
 Контекст проекта для Claude Code. Полный план: https://claude.ai/artifact/PQs6Jv4aCAfrwFR68HLNFZ
 
@@ -12,6 +12,9 @@ AI-агент, который отвечает клиентам тату-мас�
 - Стек: Python, FastAPI, SQLite, Claude Messages API с tool use. Agent SDK, MCP и no-code не используем.
 - Объём: до 30 диалогов в день.
 - Оплата API: сначала тратятся $100 ежемесячных кредитов Max (организация "Oleksandr's Individual Org"), дальше докупленный баланс с автопополнением.
+
+## Название
+Сервис называется IdeAAds (BOT_NAME): админка, Telegram (имя и описание бота ставятся при старте), /privacy и /data-deletion, заявка Meta. Клиенты студий имя не видят: бот представляется «AI-ассистентом студии».
 
 ## Мультиаккаунт
 Таблица accounts: у каждой студии своя страница, токен, Telegram-группа, база знаний, выученные правила и режим (off / observe / bot). Аккаунт 1 — Губская (токен из IG_ACCESS_TOKEN, база из knowledge/knowledge_base.md, общая группа, если своя не задана). События распределяются по entry.id (Instagram-аккаунт студии); текущий аккаунт хранится в contextvar, self.ig / self.tg отдают клиентов этой студии. Подключение страниц: /connect (Facebook Login for Business, вход сотрудника агентства), панель: /admin/accounts. Админка двуязычная (app/i18n.py, ?lang=ru|en, запоминается в cookie): английский — для видео App Review. Новые аккаунты стартуют в режиме «только статистика» (таблица activity без текста). Сводки и технические алерты — в общую группу; группа студии видит и меняет только свои диалоги.
@@ -63,7 +66,7 @@ ANTHROPIC_API_KEY, IG_APP_SECRET (App secret приложения ideaads), IG_A
 - Автовозврат бота после молчания менеджера: только по кнопке или через 24 ч (не решено).
 
 ## Статус
-Скелет готов (см. README.md): webhook, ядро агента, адаптеры Instagram и Telegram, SQLite, режим одобрения, фото-референсы через Files API, фильтр «только тату», тестовый чат /playground, анализ переписки /admin/analysis, обучение на ответах менеджера, мультиаккаунт (/connect, /admin/accounts), конфиг Railway, 157 тестов (`python -m pytest`).
+Скелет готов (см. README.md): webhook, ядро агента, адаптеры Instagram и Telegram, SQLite, режим одобрения, фото-референсы через Files API, фильтр «только тату», тестовый чат /playground, анализ переписки /admin/analysis, обучение на ответах менеджера, мультиаккаунт (/connect, /admin/accounts), конфиг Railway, 159 тестов (`python -m pytest`).
 История диалога для модели только дописывается: не менять system, tools и прошлые сообщения, события между ходами передавать заметками.
 
 ## Следующий шаг

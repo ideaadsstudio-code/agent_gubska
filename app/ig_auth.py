@@ -31,7 +31,7 @@ LINK_TTL = 86400
 
 def _page(title: str, body: str) -> str:
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(title)}</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(title)} · IdeAAds</title>
 <style>
 :root{{--bg:#f6f5f2;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--accent:#0a66ff;--border:#ddd}}
 @media (prefers-color-scheme: dark){{:root{{--bg:#121214;--card:#1c1c1f;--text:#f2f2f3;--muted:#9a9aa1;--accent:#3a82ff;--border:#333}}}}

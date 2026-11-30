@@ -71,6 +71,20 @@ class TelegramClient:
             "drop_pending_updates": False,
         })
 
+    async def set_profile(self, name: str, description: str, short_description: str) -> list[str]:
+        """Имя и описание бота в Telegram. Меняет только то, что отличается. Возвращает изменённые поля."""
+        changed = []
+        if (await self._call("getMyName", {})).get("name") != name:
+            await self._call("setMyName", {"name": name})
+            changed.append("name")
+        if (await self._call("getMyDescription", {})).get("description") != description:
+            await self._call("setMyDescription", {"description": description})
+            changed.append("description")
+        if (await self._call("getMyShortDescription", {})).get("short_description") != short_description:
+            await self._call("setMyShortDescription", {"short_description": short_description})
+            changed.append("short_description")
+        return changed
+
     async def edit_markup(self, message_id: int, reply_markup: dict | None) -> None:
         await self._call(
             "editMessageReplyMarkup",
