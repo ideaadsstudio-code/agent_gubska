@@ -95,6 +95,7 @@ class Settings:
     legal_address: str = "4th Studentskiy lane, Hse. 4, Kharkiv, Kharkiv 61000, Ukraine"
     legal_phone: str = "+380982302304"
     legal_website: str = "https://ideaads.biz/"
+    company_policy_url: str = "https://ideaads.biz/en/privacy-policy"  # общая политика агентства
     bot_name: str = "IdeAAds"  # название сервиса: админка, Telegram, политика конфиденциальности (не для клиентов студий)
     public_url: str = ""  # https://<домен>; на Railway берётся из RAILWAY_PUBLIC_DOMAIN
     playground_token: str = ""  # пароль тестового чата /playground; пусто: страница выключена

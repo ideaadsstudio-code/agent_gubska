@@ -192,6 +192,9 @@ Business Settings (Integrations). We delete the studio's conversations, settings
         operator = esc(settings.legal_name) + (f" ({esc(settings.trade_name)})" if settings.trade_name else "")
         email = esc(settings.privacy_contact) if settings.privacy_contact else ""
         write_to = f" or by email at {email}" if email else ""
+        general = (f'<p>This policy supplements the <a href="{esc(settings.company_policy_url)}">general Privacy Policy</a> '
+                   f"of {operator}, which covers our website and other services. For the {name} service, this policy "
+                   "applies.</p>") if settings.company_policy_url else ""
         return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{name} — Privacy Policy</title>
 <style>{legal_style}</style></head><body>
@@ -204,6 +207,7 @@ Business Settings (Integrations). We delete the studio's conversations, settings
 {operator_block()}
 <p>This policy applies to the {name} app on Meta platforms, to this website and to the pages of the service.
 It does not cover the studios' own websites or Instagram accounts.</p>
+{general}
 
 <h2>2. Our role</h2>
 <p>For messages that people send to a studio, the studio is the data controller and we act as its data processor:
@@ -230,17 +234,23 @@ by the assistant, and their content is not stored. The first messages of a new c
 to decide this.</p>
 
 <h2>5. Legal basis</h2>
-<p>We process data to perform our contract with the studio. The studio relies on its legitimate interest in answering
-enquiries and on steps you ask it to take before a booking. Where the law of Ukraine applies, data is processed in line
-with the Law of Ukraine "On Personal Data Protection"; for people in the UK and the EU, in line with the UK GDPR and the GDPR.</p>
+<p>We process data to perform our contract with the studio, on the basis of legitimate interests, to comply with legal
+obligations, and on your explicit consent where it is required. The studio relies on its legitimate interest in answering
+enquiries and on steps you ask it to take before a booking. Where processing is based on consent, you can withdraw it at
+any time; this does not affect processing carried out before.</p>
+<p>We serve studios in several jurisdictions, including the United Kingdom, the European Union and the United States.
+Data is processed in line with the laws that apply to it, including the Law of Ukraine "On Personal Data Protection",
+the UK GDPR, the GDPR and, where applicable, the California Consumer Privacy Act (CCPA).</p>
 
 <h2>6. Who we share it with</h2>
 <p>Only with service providers that help us run the service: Meta Platforms (Instagram messaging), Anthropic
 (the AI model that drafts replies), Railway (hosting) and Telegram (private notifications to the studio's staff).
 They process data on our instructions. Anthropic does not use the data to train its models. Some of these providers
 process data outside Ukraine, the UK and the EU, under their standard contractual safeguards.</p>
-<p>We do not sell personal data, do not use it for advertising and do not use it to train AI models. We may disclose
-data if the law requires it.</p>
+<p>We do not sell or share personal data (including as defined by the CCPA), do not use it for advertising and do not use
+it to train AI models. We may disclose data to authorities when the law requires it.</p>
+<p>Instagram and Facebook are operated by Meta and have their own privacy policies; see
+<a href="https://privacycenter.instagram.com/policy">Instagram's Privacy Policy</a>.</p>
 
 <h2>7. How long we keep it</h2>
 <p>Conversations, images and booking requests are kept for up to {settings.retention_days} days and then deleted
@@ -257,11 +267,21 @@ Message the studio on Instagram{write_to}. We answer within 30 days. You can als
 in Ukraine, the Ukrainian Parliament Commissioner for Human Rights; in the UK, the Information Commissioner's Office;
 in the EU, the authority of your country.</p>
 
-<h2>10. Children</h2>
-<p>The service is meant for adults. Studios do not tattoo minors, and we do not knowingly process data of children.</p>
+<h2>10. Cookies</h2>
+<p>The public pages of {name} do not use analytics or advertising cookies. The dashboard for studio staff uses one
+strictly necessary cookie that remembers the chosen interface language.</p>
 
-<h2>11. Changes</h2>
-<p>We will post any changes to this policy on this page and update the date above.</p>
+<h2>11. Children</h2>
+<p>The service is meant for adults. Studios do not tattoo minors, and we do not knowingly process data of children.
+If you are a parent or guardian and believe that your child has sent us personal data, please contact us and we will
+delete it.</p>
+
+<h2>12. Changes</h2>
+<p>We may update this policy from time to time. We will post the new version on this page and update the date above,
+and we will inform connected studios of material changes by email.</p>
+
+<h2>13. Contact us</h2>
+<p>Questions about this policy or your data: {email or "see the contact details in section 1"}.</p>
 </body></html>"""
 
     return app
