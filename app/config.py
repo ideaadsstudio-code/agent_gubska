@@ -89,8 +89,12 @@ class Settings:
     knowledge_base_path: str = str(BASE_DIR / "knowledge" / "knowledge_base.md")
     studio_name: str = "the studio"
     telegram_lang: str = "ru"  # ru | en: карточки и кнопки в Telegram (en — для видео App Review)
-    legal_name: str = ""  # юрлицо, как в верификации бизнеса Meta (политика конфиденциальности)
-    legal_address: str = ""  # страна / юридический адрес
+    # Оператор сервиса для политики конфиденциальности — как в верификации бизнес-портфолио Meta.
+    legal_name: str = "Private entrepreneur Datsenko Vladyslav Volodymyrovych"
+    trade_name: str = "Ideaadsstudio"
+    legal_address: str = "4th Studentskiy lane, Hse. 4, Kharkiv, Kharkiv 61000, Ukraine"
+    legal_phone: str = "+380982302304"
+    legal_website: str = "https://ideaads.biz/"
     bot_name: str = "IdeAAds"  # название сервиса: админка, Telegram, политика конфиденциальности (не для клиентов студий)
     public_url: str = ""  # https://<домен>; на Railway берётся из RAILWAY_PUBLIC_DOMAIN
     playground_token: str = ""  # пароль тестового чата /playground; пусто: страница выключена
@@ -134,8 +138,10 @@ class Settings:
         s.db_path = os.getenv("DB_PATH", s.db_path)
         s.studio_name = os.getenv("STUDIO_NAME", s.studio_name)
         s.bot_name = os.getenv("BOT_NAME", s.bot_name)
-        s.legal_name = os.getenv("LEGAL_NAME", "").strip()
-        s.legal_address = os.getenv("LEGAL_ADDRESS", "").strip()
+        for field, env in (("legal_name", "LEGAL_NAME"), ("trade_name", "TRADE_NAME"), ("legal_address", "LEGAL_ADDRESS"),
+                           ("legal_phone", "LEGAL_PHONE"), ("legal_website", "LEGAL_WEBSITE")):
+            if os.getenv(env, "").strip():
+                setattr(s, field, os.environ[env].strip())
         s.telegram_lang = "en" if os.getenv("TELEGRAM_LANG", "ru").strip().lower() == "en" else "ru"
         s.privacy_contact = os.getenv("PRIVACY_CONTACT", "")
         s.public_url = os.getenv("PUBLIC_URL", "")

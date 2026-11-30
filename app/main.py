@@ -151,6 +151,19 @@ replies and can take over any conversation.</p>
 <p><a href="/privacy">Privacy Policy</a> · <a href="/data-deletion">Data deletion</a></p>
 </body></html>"""
 
+    def operator_block() -> str:
+        """Кто оператор сервиса: те же данные, что в верификации бизнес-портфолио Meta."""
+        lines = [f"<b>{esc(settings.legal_name)}</b>" + (f" (trading as {esc(settings.trade_name)})" if settings.trade_name else "")]
+        if settings.legal_address:
+            lines.append(f"Address: {esc(settings.legal_address)}")
+        if settings.privacy_contact:
+            lines.append(f'Email: <a href="mailto:{esc(settings.privacy_contact)}">{esc(settings.privacy_contact)}</a>')
+        if settings.legal_phone:
+            lines.append(f"Phone: {esc(settings.legal_phone)}")
+        if settings.legal_website:
+            lines.append(f'Website: <a href="{esc(settings.legal_website)}">{esc(settings.legal_website)}</a>')
+        return "<p>" + "<br>".join(lines) + "</p>"
+
     @app.get("/data-deletion", response_class=HTMLResponse)
     async def data_deletion():
         name = esc(settings.bot_name)
@@ -161,59 +174,94 @@ replies and can take over any conversation.</p>
 <h1>How to delete your data</h1>
 <p>{name} is the AI assistant service that tattoo studios use to answer Instagram Direct messages. Each studio keeps
 its conversations with clients for up to {settings.retention_days} days, after which they are deleted automatically.</p>
-<p>To delete your data sooner, send the studio a Direct message on Instagram saying "delete my data"{contact}.
-A person from the studio will delete your conversation, the images you sent and any booking request within 30 days
-and confirm it to you.</p>
-<p>If you delete a single message in Instagram, we delete our copy of it automatically.</p>
+<h2>If you messaged a studio</h2>
+<p>Send the studio a Direct message on Instagram saying "delete my data"{contact}. We will delete your conversation,
+the images you sent and any booking request within 30 days and confirm it to you.
+If you delete a single message in Instagram, we delete our copy of it automatically.</p>
+<h2>If you are a studio</h2>
+<p>To disconnect your Page and delete all of your studio's data from {name}, email us or remove the app in your Facebook
+Business Settings (Integrations). We delete the studio's conversations, settings and access tokens within 30 days.</p>
+<h2>Contact</h2>
+{operator_block()}
 <p>See also our <a href="/privacy">Privacy Policy</a>.</p>
 </body></html>"""
 
     @app.get("/privacy", response_class=HTMLResponse)
     async def privacy():
         name = esc(settings.bot_name)
-        operator = esc(settings.legal_name or "Ideaadsstudio")
-        address = f", {esc(settings.legal_address)}" if settings.legal_address else ""
+        operator = esc(settings.legal_name) + (f" ({esc(settings.trade_name)})" if settings.trade_name else "")
         email = esc(settings.privacy_contact) if settings.privacy_contact else ""
-        contact = f"<p>Contact: {email}</p>" if email else ""
         write_to = f" or by email at {email}" if email else ""
         return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{name} — Privacy Policy</title>
 <style>{legal_style}</style></head><body>
 <h1>{name} Privacy Policy</h1>
 <p><i>Last updated: {POLICY_DATE}</i></p>
-<h2>Who we are</h2>
-<p>{name} is an AI assistant service operated by {operator}{address} ("we"). Tattoo studios use it to answer messages
-sent to their Instagram accounts. This policy explains how messages to those studios are handled.</p>
-<p>Each studio is the controller of its clients' data. We process that data on the studio's behalf and only on its
-instructions.</p>
-<h2>What we process</h2>
-<p>When you message a studio on Instagram, we receive your Instagram-scoped ID, username, and the content of your messages,
-including images you send. An AI assistant helps answer your questions, and a person from the studio can take over at any time.
-Write "human" to talk to a person.</p>
-<p>For studio staff who connect a studio's Facebook Page, we receive their Facebook user ID and the access granted
-to the Page and its linked Instagram account.</p>
-<h2>Why and on what basis</h2>
-<p>To answer your questions about the studio's services, prepare booking requests, and pass your request to the studio's
-staff. The studio relies on its legitimate interest in answering enquiries and on steps you ask it to take before a booking.</p>
-<h2>Service providers and transfers</h2>
-<p>Messages are processed by Meta (Instagram), Anthropic (AI model provider), Railway (hosting) and Telegram (internal
-notifications to the studio's staff). Some of them process data outside the UK and the EU, under their standard
-contractual safeguards. We do not use your messages to train AI models, and we do not sell your data or use it for advertising.</p>
-<h2>Retention and deletion</h2>
-<p>Conversations are kept for up to {settings.retention_days} days and then deleted. If you delete a message in Instagram,
-we delete it from our records. When a studio disconnects, its data is deleted. See <a href="/data-deletion">how to delete your data</a>.</p>
-<h2>Your rights</h2>
-<p>You can ask for access to, correction or deletion of your data, or object to its processing, by messaging the studio
-on Instagram{write_to}. If you are in the UK or the EU, you can also complain to your data protection authority
-(in the UK, the Information Commissioner's Office).</p>
-<h2>Personal conversations</h2>
+
+<h2>1. Who we are</h2>
+<p>{name} is an AI assistant service for tattoo studios that use Instagram Direct. It is operated by {operator}
+("we", "us"), registered in Ukraine:</p>
+{operator_block()}
+<p>This policy applies to the {name} app on Meta platforms, to this website and to the pages of the service.
+It does not cover the studios' own websites or Instagram accounts.</p>
+
+<h2>2. Our role</h2>
+<p>For messages that people send to a studio, the studio is the data controller and we act as its data processor:
+we handle the data only to provide the service to that studio and on its instructions. For the accounts of studio
+staff who use our service, we are the controller.</p>
+
+<h2>3. What data we process</h2>
+<p><b>People who message a connected studio:</b> Instagram-scoped ID, username, the content of messages, including images
+you send, and booking details you choose to share (tattoo idea, size, placement, style, preferred dates, name).</p>
+<p><b>Studio staff:</b> the Facebook user ID of the person who connects a studio's Page, the list of Pages they grant
+us access to, the Page and Instagram account IDs, names and usernames, and Page access tokens.</p>
+<p><b>Usage data:</b> technical logs and counts of messages and replies, used for statistics and to keep the service running.
+They do not contain message text.</p>
+<p>We do not ask for card numbers, identity documents or health information, and we ask you not to send them in chat.</p>
+
+<h2>4. How we use it</h2>
+<p>An AI assistant drafts replies to questions about the studio's services from the studio's own information, prepares
+booking requests and passes conversations to the studio's staff. A person from the studio reviews replies and can take
+over at any time. Write "human" to talk to a person. The assistant only replies to messages you send, within 24 hours,
+and never sends promotional or bulk messages. It does not make decisions about you that have legal or similar effects:
+bookings, prices and payments are always handled by the studio's staff.</p>
 <p>The assistant answers only conversations about tattoo services. Other conversations with the artist are not answered
-by the assistant, and their content is not stored. The first messages of a new conversation are checked automatically to decide this.</p>
-<h2>Payments</h2>
-<p>We never ask for card numbers or identity documents in chat.</p>
-<h2>Changes</h2>
+by the assistant, and their content is not stored. The first messages of a new conversation are checked automatically
+to decide this.</p>
+
+<h2>5. Legal basis</h2>
+<p>We process data to perform our contract with the studio. The studio relies on its legitimate interest in answering
+enquiries and on steps you ask it to take before a booking. Where the law of Ukraine applies, data is processed in line
+with the Law of Ukraine "On Personal Data Protection"; for people in the UK and the EU, in line with the UK GDPR and the GDPR.</p>
+
+<h2>6. Who we share it with</h2>
+<p>Only with service providers that help us run the service: Meta Platforms (Instagram messaging), Anthropic
+(the AI model that drafts replies), Railway (hosting) and Telegram (private notifications to the studio's staff).
+They process data on our instructions. Anthropic does not use the data to train its models. Some of these providers
+process data outside Ukraine, the UK and the EU, under their standard contractual safeguards.</p>
+<p>We do not sell personal data, do not use it for advertising and do not use it to train AI models. We may disclose
+data if the law requires it.</p>
+
+<h2>7. How long we keep it</h2>
+<p>Conversations, images and booking requests are kept for up to {settings.retention_days} days and then deleted
+automatically. If you delete a message in Instagram, we delete our copy. When a studio disconnects, we delete its data
+within 30 days. See <a href="/data-deletion">how to delete your data</a>.</p>
+
+<h2>8. Security</h2>
+<p>Data is sent over encrypted connections. Access to the service is limited to our staff and to each studio's own staff;
+one studio cannot see another studio's conversations. Access tokens are stored on our server and are never shown in chats.</p>
+
+<h2>9. Your rights</h2>
+<p>You can ask to access, correct or delete your data, restrict or object to its processing, or receive a copy of it.
+Message the studio on Instagram{write_to}. We answer within 30 days. You can also complain to a data protection authority:
+in Ukraine, the Ukrainian Parliament Commissioner for Human Rights; in the UK, the Information Commissioner's Office;
+in the EU, the authority of your country.</p>
+
+<h2>10. Children</h2>
+<p>The service is meant for adults. Studios do not tattoo minors, and we do not knowingly process data of children.</p>
+
+<h2>11. Changes</h2>
 <p>We will post any changes to this policy on this page and update the date above.</p>
-{contact}
 </body></html>"""
 
     return app
