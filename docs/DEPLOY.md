@@ -165,3 +165,41 @@ python scripts/analyze_export.py путь/к/instagram-export.zip --yes
 черновик базы знаний, стиль мастера, тестовые вопросы и список возможных личных контактов для `/personal`.
 После переноса нужного в `knowledge/knowledge_base.md` удалите архив и `analysis_out/`.
 Архив можно и загрузить в чат с Claude Code: тогда анализ запущу я.
+
+## 6. Несколько студий: подключение страниц и панель аккаунтов
+
+Подключает страницы сотрудник агентства своим Facebook (администратор страниц студий). Мастерам ничего делать не нужно.
+
+**Один раз в Meta:**
+1. Приложение → **Facebook Login for Business → Configurations → Create configuration**:
+   - Login variation: General; Access token: **User access token**;
+   - Assets: **Pages** и **Instagram accounts**;
+   - Permissions: `pages_show_list`, `pages_manage_metadata`, `pages_read_engagement`, `instagram_basic`,
+     `instagram_manage_messages`, `business_management`.
+   Скопируйте **Configuration ID**.
+2. **Facebook Login for Business → Settings → Valid OAuth Redirect URIs:** добавьте
+   `https://<адрес>/connect/callback` и сохраните.
+3. **Railway → Variables:**
+   ```
+   META_APP_ID=<App ID приложения, например 1204090178622340>
+   FB_LOGIN_CONFIG_ID=<Configuration ID из шага 1>
+   ```
+   (`IG_APP_SECRET` — App secret того же приложения, уже задан.)
+
+**Подключение:**
+1. Откройте `https://<адрес>/admin/accounts?token=<PLAYGROUND_TOKEN>` → **+ Подключить страницы** →
+   **Continue with Facebook** → отметьте страницы студий → «Сохранить».
+2. Каждая страница с привязанным Instagram становится аккаунтом в режиме **«Только статистика»**
+   и сразу подписывается на сообщения. Повторное подключение обновляет токены, режим не сбрасывается.
+3. Для каждой студии в панели: Telegram-группа (добавьте бота в группу студии, напишите `/chatid`),
+   база знаний (кнопка «редактировать»), затем режим **«Бот отвечает»**.
+
+**Режимы:** «Выключен» — события не обрабатываются; «Только статистика» — бот считает, кто и когда писал
+(без текста), и не отвечает; «Бот отвечает» — всё как у Губской. Черновики и карточки идут в группу студии,
+сводки и технические алерты — в общую группу (`TELEGRAM_CHAT_ID`). Команды `/personal`, `/bot`, `/learn`,
+`/rules` в группе студии действуют только на эту студию.
+
+**Важно до App Review:** при стандартном доступе Meta сообщения обычных клиентов не доставляются и не
+отправляются (работают только аккаунты с ролью в приложении). Статистика по новым студиям начнёт
+наполняться после одобрения Advanced Access.
+

@@ -1,0 +1,124 @@
+"""Подключение страниц через Facebook Login и панель аккаунтов."""
+
+from __future__ import annotations
+
+from urllib.parse import parse_qs, urlparse
+
+import httpx2 as httpx
+from fastapi.testclient import TestClient
+
+from app.admin_accounts import FacebookConnect
+from app.main import create_app
+from conftest import FakeIG
+
+PAGES = {"data": [
+    {"id": "p1", "name": "Tattoo by Gubska", "access_token": "PT1",
+     "instagram_business_account": {"id": "9000", "username": "tattoo.by.gubska"}},
+    {"id": "p2", "name": "Ink Studio", "access_token": "PT2",
+     "instagram_business_account": {"id": "9100", "username": "ink.studio"}},
+    {"id": "p3", "name": "Personal page", "access_token": "PT3"},
+]}
+
+
+def fb_handler(seen):
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        if request.url.path.endswith("/oauth/access_token"):
+            if request.url.params.get("grant_type") == "fb_exchange_token":
+                return httpx.Response(200, json={"access_token": "LONG"})
+            if request.url.params.get("code") == "bad":
+                return httpx.Response(400, json={"error": {"message": "Invalid code", "code": 100}})
+            return httpx.Response(200, json={"access_token": "SHORT"})
+        if request.url.path.endswith("/me/accounts"):
+            return httpx.Response(200, json=PAGES)
+        return httpx.Response(404)
+    return handler
+
+
+def make(env, settings, monkeypatch):
+    settings.playground_token = settings.admin_token = "adm"
+    settings.meta_app_id = "1204090178622340"
+    settings.ig_app_secret = "SECRET"
+    settings.public_url = "https://bot.example"
+    seen: list = []
+    fb = FacebookConnect(settings, http=httpx.AsyncClient(transport=httpx.MockTransport(fb_handler(seen))))
+    igs: dict = {}
+    env.service.ig_factory = lambda acc: igs.setdefault(acc.id, FakeIG())
+    import app.admin_accounts as aa
+
+    monkeypatch.setattr(aa, "FacebookConnect", lambda _settings: fb)
+    app = create_app(settings, env.service, run_scheduler=False)
+    return app, seen, igs
+
+
+def start_state(c) -> str:
+    page = c.get("/connect", params={"token": "adm"}).text
+    href = page.split('href="')[1].split('"')[0].replace("&amp;", "&")
+    q = parse_qs(urlparse(href).query)
+    assert q["client_id"] == ["1204090178622340"] and q["redirect_uri"] == ["https://bot.example/connect/callback"]
+    assert "instagram_manage_messages" in q["scope"][0]
+    return q["state"][0]
+
+
+def test_connect_requires_admin(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        assert c.get("/connect").status_code == 403
+        assert c.get("/admin/accounts", params={"token": "x"}).status_code == 403
+
+
+def test_connect_creates_accounts_and_updates_existing(env, settings, monkeypatch):
+    env.db.update_account(1, ig_id="9000")  # Губская уже аккаунт 1
+    app, seen, igs = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        state = start_state(c)
+        r = c.get("/connect/callback", params={"state": state, "code": "abc"})
+        assert "Страницы подключены" in r.text and "ink.studio" in r.text and "Personal page" in r.text
+        again = c.get("/connect/callback", params={"state": state, "code": "abc"})
+        assert "устарела" in again.text  # state одноразовый
+    accs = {a.ig_id: a for a in env.db.list_accounts()}
+    assert accs["9000"].id == 1 and accs["9000"].page_token == "PT1" and accs["9000"].mode == "bot"
+    assert accs["9100"].page_token == "PT2" and accs["9100"].mode == "observe"
+    assert len(accs) == 2  # страница без Instagram пропущена
+
+
+def test_connect_error_does_not_leak_secret(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        state = start_state(c)
+        r = c.get("/connect/callback", params={"state": state, "code": "bad"})
+    assert "Invalid code" in r.text and "SECRET" not in r.text
+    assert all("SECRET" not in t for t in env.tg.texts())
+
+
+def test_accounts_panel_edit_mode_group_and_kb(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    acc, _ = env.db.upsert_account("p2", "Ink Studio", "9100", "ink.studio", "PT2")
+    with TestClient(app) as c:
+        page = c.get("/admin/accounts", params={"token": "adm"}).text
+        assert "ink.studio" in page and "Только статистика" in page
+        r = c.post(f"/admin/accounts/{acc.id}", params={"token": "adm"},
+                   content="mode=bot&telegram_chat_id=-1002&studio_name=Ink",
+                   headers={"Content-Type": "application/x-www-form-urlencoded"}, follow_redirects=False)
+        assert r.status_code == 303
+        assert c.post(f"/admin/accounts/{acc.id}", params={"token": "adm"}, content="mode=hack",
+                      headers={"Content-Type": "application/x-www-form-urlencoded"}).status_code == 400
+        c.post(f"/admin/accounts/{acc.id}/kb", params={"token": "adm"},
+               content="knowledge_base=Prices%3A+from+%C2%A31000",
+               headers={"Content-Type": "application/x-www-form-urlencoded"})
+        page = c.get("/admin/accounts", params={"token": "adm"}).text
+    a = env.db.get_account(acc.id)
+    assert a.mode == "bot" and a.telegram_chat_id == "-1002" and a.studio_name == "Ink"
+    assert a.knowledge_base == "Prices: from £1000"
+    assert "заполнена" in page
+
+
+def test_stats_unanswered(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    now = env.clock()
+    env.db.log_activity(1, "c1", "client", now - 3 * 86400)
+    env.db.log_activity(1, "c1", "human", now - 3 * 86400 + 600)
+    env.db.log_activity(1, "c2", "client", now - 2 * 86400)  # без ответа
+    with TestClient(app) as c:
+        page = c.get("/admin/accounts", params={"token": "adm"}).text
+    assert "диалогов <b>2</b>" in page and 'без ответа &gt;24 ч <b class="warn">1</b>' in page

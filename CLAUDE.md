@@ -13,6 +13,9 @@ AI-агент, который отвечает клиентам тату-мас�
 - Объём: до 30 диалогов в день.
 - Оплата API: сначала тратятся $100 ежемесячных кредитов Max (организация "Oleksandr's Individual Org"), дальше докупленный баланс с автопополнением.
 
+## Мультиаккаунт
+Таблица accounts: у каждой студии своя страница, токен, Telegram-группа, база знаний, выученные правила и режим (off / observe / bot). Аккаунт 1 — Губская (токен из IG_ACCESS_TOKEN, база из knowledge/knowledge_base.md, общая группа, если своя не задана). События распределяются по entry.id (Instagram-аккаунт студии); текущий аккаунт хранится в contextvar, self.ig / self.tg отдают клиентов этой студии. Подключение страниц: /connect (Facebook Login for Business, вход сотрудника агентства), панель: /admin/accounts. Новые аккаунты стартуют в режиме «только статистика» (таблица activity без текста). Сводки и технические алерты — в общую группу; группа студии видит и меняет только свои диалоги.
+
 ## Поток данных
 Instagram webhook → сервер (проверка подписи, защита от дублей) → Claude API (системный промпт, база знаний, история диалога) → POST /me/messages на graph.facebook.com (токен страницы).
 
@@ -46,7 +49,7 @@ Instagram webhook → сервер (проверка подписи, защит�
 
 ## Meta: важно
 Чтобы приходили webhook-уведомления, приложение должно быть в режиме Live. Live включился без верификации бизнеса.
-ПОДТВЕРЖДЕНО 30.11.2026: при Standard Access бот работает только с людьми, у которых есть роль в приложении (тестировщики). Отправка обычному клиенту даёт HTTP 403 (#200) «App does not have Advanced Access to instagram_manage_messages permission, and recipient user does not have role on app». Нужен App Review (Advanced Access к instagram_manage_messages, instagram_basic, pages_manage_metadata, pages_show_list) Бизнес Ideaadsstudio верифицирован (30.11.2026). Страницы студий принадлежат бизнес-портфолио самих мастеров → путь Tech Provider + App Review. Пакет заявки: Google Doc «App Review Meta v2 — Tech Provider, несколько студий (ideaads)» (первая версия устарела). Для видео нужна страница подключения студии /connect через Facebook Login for Business (ещё не сделана). Публичные страницы /privacy и /data-deletion отдаёт наш сервер.
+ПОДТВЕРЖДЕНО 30.11.2026: при Standard Access бот работает только с людьми, у которых есть роль в приложении (тестировщики). Отправка обычному клиенту даёт HTTP 403 (#200) «App does not have Advanced Access to instagram_manage_messages permission, and recipient user does not have role on app». Нужен App Review (Advanced Access к instagram_manage_messages, instagram_basic, pages_manage_metadata, pages_show_list) Бизнес Ideaadsstudio верифицирован (30.11.2026). Страницы студий принадлежат бизнес-портфолио самих мастеров → путь Tech Provider + App Review. Пакет заявки: Google Doc «App Review Meta v2 — Tech Provider, несколько студий (ideaads)» (первая версия устарела). Страница подключения /connect готова (вход сотрудника агентства, администратора страниц студий); для неё нужны META_APP_ID и FB_LOGIN_CONFIG_ID. Публичные страницы /privacy и /data-deletion отдаёт наш сервер.
 
 ## Секреты
 Только в переменных окружения хостинга, никогда в коде и не в чате:
@@ -59,11 +62,11 @@ ANTHROPIC_API_KEY, IG_APP_SECRET, IG_ACCESS_TOKEN, IG_VERIFY_TOKEN, TELEGRAM_BOT
 - Автовозврат бота после молчания менеджера: только по кнопке или через 24 ч (не решено).
 
 ## Статус
-Скелет готов (см. README.md): webhook, ядро агента, адаптеры Instagram и Telegram, SQLite, режим одобрения, фото-референсы через Files API, фильтр «только тату», тестовый чат /playground, анализ переписки /admin/analysis, обучение на ответах менеджера, конфиг Railway, 138 тестов (`python -m pytest`).
+Скелет готов (см. README.md): webhook, ядро агента, адаптеры Instagram и Telegram, SQLite, режим одобрения, фото-референсы через Files API, фильтр «только тату», тестовый чат /playground, анализ переписки /admin/analysis, обучение на ответах менеджера, мультиаккаунт (/connect, /admin/accounts), конфиг Railway, 155 тестов (`python -m pytest`).
 История диалога для модели только дописывается: не менять system, tools и прошлые сообщения, события между ходами передавать заметками.
 
 ## Следующий шаг
 Блокер для реальных клиентов: App Review (см. «Meta: важно»).
 Бот работает на tattoo.by.gubska (27.11.2026): Railway, Telegram, Meta Live, сообщения доходят, черновики приходят. Приложение ideaads перешло в Live без верификации бизнеса.
 Сейчас: анализ переписки Губской через /admin/analysis → черновик базы знаний → проверка с мастером.
-Дальше: панель со статистикой и мультиаккаунт (40–50 страниц, где мы администраторы; режимы «бот / только статистика / выкл», база знаний на аккаунт).
+Мультиаккаунт сделан. Дальше: подробная статистика (скорость ответа, забытые диалоги, записи) и анализ переписки по выбранному аккаунту.

@@ -49,6 +49,8 @@ class Settings:
     # Instagram
     ig_app_secret: str = ""
     ig_app_id: str = ""  # Instagram app ID: нужен для ссылки авторизации мастера
+    meta_app_id: str = ""  # Facebook App ID приложения (для /connect); пусто: берётся IG_APP_ID
+    fb_login_config_id: str = ""  # конфигурация Facebook Login for Business; пусто: запрашиваются scope
     ig_access_token: str = ""
     ig_verify_token: str = ""
     graph_api_version: str = "v24.0"
@@ -101,6 +103,8 @@ class Settings:
         s.claude_timeout_seconds = float(os.getenv("CLAUDE_TIMEOUT_SECONDS", s.claude_timeout_seconds))
         s.ig_app_secret = os.getenv("IG_APP_SECRET", "")
         s.ig_app_id = os.getenv("IG_APP_ID", "")
+        s.meta_app_id = os.getenv("META_APP_ID", "") or s.ig_app_id
+        s.fb_login_config_id = os.getenv("FB_LOGIN_CONFIG_ID", "")
         s.ig_access_token = os.getenv("IG_ACCESS_TOKEN", "")
         s.ig_verify_token = os.getenv("IG_VERIFY_TOKEN", "")
         s.graph_api_version = os.getenv("GRAPH_API_VERSION", s.graph_api_version)

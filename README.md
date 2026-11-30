@@ -22,6 +22,8 @@ uvicorn app.main:create_app --factory --port 8000
 | `GET /data-deletion` | инструкция по удалению данных (требование Meta) |
 | `GET /playground?token=…` | тестовый чат с ботом без Instagram |
 | `GET /auth/instagram/start?token=…` | ссылка, по которой мастер подключает свой Instagram |
+| `GET /admin/accounts?token=…` | панель студий: режим, Telegram-группа, база знаний, статистика 7 дней |
+| `GET /connect?token=…` | подключение страниц студий через вход Facebook |
 | `GET /admin/analysis?token=…` | анализ переписки (через API или загруженную ZIP-выгрузку) и черновики базы знаний |
 | `GET /health` | проверка живости |
 
@@ -38,6 +40,7 @@ app/
   service.py    оркестратор: дебаунс, статусы, эскалации, черновики, эхо менеджера, удаление, бюджет, токен, очистка
   images.py     фото-референсы: скачивание из Instagram и Files API
   classifier.py фильтр «только тату» для новых диалогов (Haiku 5.5)
+  admin_accounts.py подключение страниц (/connect) и панель аккаунтов
   learning.py   обучение на ответах менеджера: примеры, предложения правил, применение
   agent.py      Claude Messages API, ручной цикл tool use, расчёт стоимости
   tools.py      escalate_to_manager, create_booking_request (strict-схемы)
@@ -49,7 +52,7 @@ app/
 prompts/system.md          системный промпт ({{KNOWLEDGE_BASE}} подставляется при старте)
 knowledge/knowledge_base.md база знаний, заполняется владельцем
 scripts/analyze_export.py  анализ выгрузки переписки Instagram
-tests/                     121 сценарий с фейками Claude, Instagram и Telegram
+tests/                     155 сценариев с фейками Claude, Instagram и Telegram
 ```
 
 ## Как это работает
