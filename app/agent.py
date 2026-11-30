@@ -145,7 +145,9 @@ class Agent:
 
             transforms = getattr(response, "input_transformations", None)
             if transforms:
-                log.warning("Claude dropped thinking blocks: %s", transforms)
+                # Ожидаемо после смены системного промпта (база знаний, выученные правила): старые блоки
+                # рассуждений привязаны к прежнему промпту. Ответы не страдают, отброшенное не оплачивается.
+                log.info("Claude skipped %d outdated thinking block(s) from earlier turns", len(transforms))
 
             if response.stop_reason == "refusal":
                 details = getattr(response, "stop_details", None)
