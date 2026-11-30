@@ -93,32 +93,53 @@ class Learner:
         log.info("dialog #%s: learning example recorded (%s)", conversation_id, kind)
 
     # ------------------------------------------------------------------ системный промпт
-    def accepted_rules(self) -> list:
-        return self.db.all("SELECT * FROM learned_rules WHERE status = 'accepted' ORDER BY id")
+    def accepted_rules(self, account_id: int = 1) -> list:
+        return self.db.all("SELECT * FROM learned_rules WHERE status = 'accepted' AND account_id = ? ORDER BY id",
+                           (account_id,))
 
-    def system_prompt(self) -> str:
-        rules = self.accepted_rules()
+    def system_prompt(self, account_id: int = 1) -> str:
+        base = self.service.base_prompt_for(account_id) or self.base_prompt
+        rules = self.accepted_rules(account_id)
         if not rules:
-            return self.base_prompt
+            return base
         lines = "\n".join(f"- {r['rule']}" for r in rules)
-        return (f"{self.base_prompt}\n\n## Learned from the studio's own replies (approved by the studio)\n"
+        return (f"{base}\n\n## Learned from the studio's own replies (approved by the studio)\n"
                 f"These rules come from how the artist actually answers. If one contradicts the knowledge base "
                 f"above, follow the rule.\n{lines}")
 
     def apply(self) -> None:
-        """Пересобирает системный промпт. Это сбрасывает кэш один раз; устаревшие блоки thinking
-        API отбрасывает сам (drop_block), поэтому правила меняем редко и пачкой."""
-        self.service.agent.set_system(self.system_prompt())
+        """Промпт аккаунта 1 по умолчанию; у остальных собирается при каждом запросе (system_for).
+        Смена промпта сбрасывает кэш один раз; устаревшие блоки thinking API отбрасывает сам (drop_block),
+        поэтому правила меняем редко и пачкой."""
+        self.service.agent.set_system(self.system_prompt(1))
 
     # ------------------------------------------------------------------ анализ
-    async def run(self, force: bool = False) -> int:
-        """Возвращает число новых предложений."""
+    async def run(self, force: bool = False, account_id: int | None = None) -> int:
+        """Разбор примеров. account_id=None: все аккаунты по очереди. Возвращает число предложений."""
+        if account_id is None:
+            ids = [r["account_id"] for r in self.db.all(
+                "SELECT DISTINCT c.account_id FROM learning_examples e JOIN conversations c ON c.id = e.conversation_id "
+                "WHERE e.used = 0")]
+            total = 0
+            for acc_id in ids:
+                total += await self.run(force=force, account_id=acc_id)
+            return total
+        from .service import _current_account
+
+        token = _current_account.set(account_id)
+        try:
+            return await self._run(force, account_id)
+        finally:
+            _current_account.reset(token)
+
+    async def _run(self, force: bool, account_id: int) -> int:
         if self.running:
             return 0
         self.running = True
         try:
             rows = self.db.all(
-                "SELECT * FROM learning_examples WHERE used = 0 ORDER BY id DESC LIMIT ?", (MAX_EXAMPLES,)
+                "SELECT e.* FROM learning_examples e JOIN conversations c ON c.id = e.conversation_id "
+                "WHERE e.used = 0 AND c.account_id = ? ORDER BY e.id DESC LIMIT ?", (account_id, MAX_EXAMPLES)
             )
             if len(rows) < (1 if force else MIN_EXAMPLES):
                 if force:
@@ -133,7 +154,7 @@ class Learner:
                     "human_sent": scrub(r["human_reply"]),
                     "situation": r["kind"],
                 })
-            current = self.system_prompt()
+            current = self.system_prompt(account_id)
             kb_start = current.find("# Knowledge base")
             knowledge = current[kb_start:] if kb_start >= 0 else current
             model = self.service.settings.analysis_model
@@ -160,8 +181,9 @@ class Learner:
             )
             for p in proposals:
                 cur = self.db.execute(
-                    "INSERT INTO learned_rules(kind, rule, why, status, created_at) VALUES (?, ?, ?, 'pending', ?)",
-                    (p["kind"], p["rule"].strip(), p["why"].strip(), time.time()),
+                    "INSERT INTO learned_rules(account_id, kind, rule, why, status, created_at) "
+                    "VALUES (?, ?, ?, ?, 'pending', ?)",
+                    (account_id, p["kind"], p["rule"].strip(), p["why"].strip(), time.time()),
                 )
                 rid = int(cur.lastrowid)
                 await self.service._tg_send(
@@ -189,16 +211,16 @@ class Learner:
             return "Принято, бот уже применяет"
         return "Отклонено"
 
-    def remove(self, rule_id: int) -> bool:
-        row = self.db.one("SELECT status FROM learned_rules WHERE id = ?", (rule_id,))
-        if not row or row["status"] != "accepted":
+    def remove(self, rule_id: int, account_id: int = 1) -> bool:
+        row = self.db.one("SELECT status, account_id FROM learned_rules WHERE id = ?", (rule_id,))
+        if not row or row["status"] != "accepted" or row["account_id"] != account_id:
             return False
         self.db.execute("UPDATE learned_rules SET status = 'removed' WHERE id = ?", (rule_id,))
         self.apply()
         return True
 
-    def rules_listing(self) -> str:
-        rules = self.accepted_rules()
+    def rules_listing(self, account_id: int = 1) -> str:
+        rules = self.accepted_rules(account_id)
         if not rules:
             return "🧠 Выученных правил пока нет."
         lines = [f"#{r['id']} · {esc(r['rule'])}" for r in rules]

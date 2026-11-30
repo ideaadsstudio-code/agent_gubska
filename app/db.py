@@ -11,9 +11,24 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS accounts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    page_id TEXT UNIQUE,                         -- Facebook-страница, к которой привязан Instagram
+    page_name TEXT,
+    ig_id TEXT UNIQUE,                           -- Instagram professional account (entry.id в webhook)
+    ig_username TEXT,
+    page_token TEXT,                             -- пусто у аккаунта 1: токен из IG_ACCESS_TOKEN
+    mode TEXT NOT NULL DEFAULT 'observe',        -- off | observe | bot
+    telegram_chat_id TEXT,                       -- группа студии; пусто: общая группа
+    knowledge_base TEXT,                         -- пусто у аккаунта 1: knowledge/knowledge_base.md
+    studio_name TEXT,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS conversations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    ig_user_id TEXT NOT NULL UNIQUE,
+    account_id INTEGER NOT NULL DEFAULT 1,
+    ig_user_id TEXT NOT NULL,
     username TEXT,
     status TEXT NOT NULL DEFAULT 'bot',          -- bot | manager
     scope TEXT NOT NULL DEFAULT 'unknown',       -- unknown | tattoo | personal | ignored
@@ -23,7 +38,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     last_activity_at REAL,
     created_at REAL NOT NULL,
     llm_history TEXT NOT NULL DEFAULT '[]',      -- только дописывается (preserved thinking)
-    pending_notes TEXT NOT NULL DEFAULT '[]'     -- заметки для модели к следующему ходу
+    pending_notes TEXT NOT NULL DEFAULT '[]',    -- заметки для модели к следующему ходу
+    UNIQUE(account_id, ig_user_id)
 );
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,8 +88,16 @@ CREATE TABLE IF NOT EXISTS usage (
     created_at REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS personal_contacts (
-    key TEXT PRIMARY KEY                         -- id:<IGSID> или user:<username>
+    key TEXT PRIMARY KEY                         -- <account_id>:id:<IGSID> или <account_id>:user:<username>
 );
+CREATE TABLE IF NOT EXISTS activity (            -- для статистики: кто и когда писал, без текста
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL,
+    contact_id TEXT NOT NULL,
+    author TEXT NOT NULL,                        -- client | human | bot
+    created_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_activity ON activity(account_id, contact_id, created_at);
 CREATE TABLE IF NOT EXISTS learning_examples (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     conversation_id INTEGER REFERENCES conversations(id) ON DELETE CASCADE,
@@ -86,6 +110,7 @@ CREATE TABLE IF NOT EXISTS learning_examples (
 );
 CREATE TABLE IF NOT EXISTS learned_rules (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
+    account_id INTEGER NOT NULL DEFAULT 1,
     kind TEXT NOT NULL,
     rule TEXT NOT NULL,
     why TEXT NOT NULL DEFAULT '',
@@ -100,8 +125,35 @@ CREATE TABLE IF NOT EXISTS kv (
 
 
 @dataclass
+class Account:
+    id: int
+    page_id: str | None
+    page_name: str | None
+    ig_id: str | None
+    ig_username: str | None
+    page_token: str | None
+    mode: str
+    telegram_chat_id: str | None
+    knowledge_base: str | None
+    studio_name: str | None
+
+    @property
+    def label(self) -> str:
+        return f"@{self.ig_username}" if self.ig_username else (self.page_name or f"аккаунт #{self.id}")
+
+
+def _account(row: sqlite3.Row | None) -> Account | None:
+    if row is None:
+        return None
+    return Account(**{k: row[k] for k in (
+        "id", "page_id", "page_name", "ig_id", "ig_username", "page_token", "mode", "telegram_chat_id",
+        "knowledge_base", "studio_name")})
+
+
+@dataclass
 class Conversation:
     id: int
+    account_id: int
     ig_user_id: str
     username: str | None
     status: str
@@ -120,6 +172,7 @@ def _conv(row: sqlite3.Row | None) -> Conversation | None:
         return None
     return Conversation(
         id=row["id"],
+        account_id=row["account_id"],
         ig_user_id=row["ig_user_id"],
         username=row["username"],
         status=row["status"],
@@ -143,8 +196,41 @@ class Database:
         self._conn.execute("PRAGMA foreign_keys = ON")
         self._lock = threading.RLock()
         with self._lock:
+            self._migrate_accounts()
             self._conn.executescript(SCHEMA)
             self._migrate()
+            now = time.time()
+            # Аккаунт 1 — первый подключённый (Губская): токен, база знаний и группа берутся из настроек.
+            self._conn.execute(
+                "INSERT OR IGNORE INTO accounts(id, mode, created_at, updated_at) VALUES (1, 'bot', ?, ?)", (now, now)
+            )
+
+    def _migrate_accounts(self) -> None:
+        """База до мультиаккаунта: диалоги без account_id и уникальный ig_user_id. Пересобираем таблицу,
+        все старые диалоги относим к аккаунту 1."""
+        cols = {r["name"] for r in self._conn.execute("PRAGMA table_info(conversations)").fetchall()}
+        if not cols or "account_id" in cols:
+            return
+        keep = [c for c in (
+            "id", "ig_user_id", "username", "status", "scope", "review_required", "needs_disclosure",
+            "last_client_msg_at", "last_activity_at", "created_at", "llm_history", "pending_notes") if c in cols]
+        self._conn.execute("PRAGMA foreign_keys = OFF")
+        try:
+            self._conn.execute("BEGIN")
+            self._conn.execute(SCHEMA.split("CREATE TABLE IF NOT EXISTS conversations")[1].split(");", 1)[0]
+                               .join(["CREATE TABLE conversations_new", ");"]))
+            self._conn.execute(f"INSERT INTO conversations_new({', '.join(keep)}, account_id) "
+                               f"SELECT {', '.join(keep)}, 1 FROM conversations")
+            self._conn.execute("DROP TABLE conversations")
+            self._conn.execute("ALTER TABLE conversations_new RENAME TO conversations")
+            if self._conn.execute("SELECT name FROM sqlite_master WHERE name = 'personal_contacts'").fetchone():
+                self._conn.execute("UPDATE personal_contacts SET key = '1:' || key WHERE key NOT GLOB '[0-9]*:*'")
+            self._conn.execute("COMMIT")
+        except Exception:
+            self._conn.execute("ROLLBACK")
+            raise
+        finally:
+            self._conn.execute("PRAGMA foreign_keys = ON")
 
     def _migrate(self) -> None:
         """Дописывает колонки, появившиеся после первого запуска (база на Railway уже существует)."""
@@ -154,6 +240,9 @@ class Database:
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(conversations)").fetchall()}
         if "review_required" not in columns:
             self._conn.execute("ALTER TABLE conversations ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0")
+        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(learned_rules)").fetchall()}
+        if "account_id" not in columns:
+            self._conn.execute("ALTER TABLE learned_rules ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
 
     def execute(self, sql: str, params: tuple = ()) -> sqlite3.Cursor:
         with self._lock:
@@ -176,20 +265,63 @@ class Database:
         except sqlite3.IntegrityError:
             return False
 
+    # ---- аккаунты (страницы студий) ----
+    def get_account(self, account_id: int) -> Account | None:
+        return _account(self.one("SELECT * FROM accounts WHERE id = ?", (account_id,)))
+
+    def account_by_ig(self, ig_id: str) -> Account | None:
+        return _account(self.one("SELECT * FROM accounts WHERE ig_id = ?", (ig_id,)))
+
+    def account_by_chat(self, chat_id: str) -> Account | None:
+        return _account(self.one("SELECT * FROM accounts WHERE telegram_chat_id = ?", (str(chat_id),)))
+
+    def list_accounts(self) -> list[Account]:
+        return [a for a in (_account(r) for r in self.all("SELECT * FROM accounts ORDER BY id")) if a]
+
+    def update_account(self, account_id: int, **fields: Any) -> None:
+        if not fields:
+            return
+        fields["updated_at"] = time.time()
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        self.execute(f"UPDATE accounts SET {cols} WHERE id = ?", (*fields.values(), account_id))
+
+    def upsert_account(self, page_id: str, page_name: str, ig_id: str, ig_username: str, page_token: str,
+                       default_mode: str = "observe") -> tuple[Account, bool]:
+        """Подключение страницы: обновляет найденный аккаунт (по странице или Instagram) или создаёт новый.
+        Возвращает (аккаунт, создан ли новый)."""
+        with self._lock:
+            row = self.one("SELECT id FROM accounts WHERE page_id = ? OR ig_id = ?", (page_id, ig_id))
+            if row:
+                self.update_account(row["id"], page_id=page_id, page_name=page_name, ig_id=ig_id,
+                                    ig_username=ig_username, page_token=page_token)
+                return self.get_account(row["id"]), False  # type: ignore[return-value]
+            now = time.time()
+            cur = self.execute(
+                "INSERT INTO accounts(page_id, page_name, ig_id, ig_username, page_token, mode, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (page_id, page_name, ig_id, ig_username, page_token, default_mode, now, now),
+            )
+            return self.get_account(int(cur.lastrowid)), True  # type: ignore[return-value]
+
+    def log_activity(self, account_id: int, contact_id: str, author: str, ts: float | None = None) -> None:
+        self.execute("INSERT INTO activity(account_id, contact_id, author, created_at) VALUES (?, ?, ?, ?)",
+                     (account_id, contact_id, author, ts or time.time()))
+
     # ---- диалоги ----
-    def get_or_create_conversation(self, ig_user_id: str) -> Conversation:
+    def get_or_create_conversation(self, ig_user_id: str, account_id: int = 1) -> Conversation:
         now = time.time()
         self.execute(
-            "INSERT OR IGNORE INTO conversations(ig_user_id, created_at, last_activity_at) VALUES (?, ?, ?)",
-            (ig_user_id, now, now),
+            "INSERT OR IGNORE INTO conversations(account_id, ig_user_id, created_at, last_activity_at) VALUES (?, ?, ?, ?)",
+            (account_id, ig_user_id, now, now),
         )
-        return _conv(self.one("SELECT * FROM conversations WHERE ig_user_id = ?", (ig_user_id,)))  # type: ignore[return-value]
+        return self.find_conversation(ig_user_id, account_id)  # type: ignore[return-value]
 
     def get_conversation(self, conversation_id: int) -> Conversation | None:
         return _conv(self.one("SELECT * FROM conversations WHERE id = ?", (conversation_id,)))
 
-    def find_conversation(self, ig_user_id: str) -> Conversation | None:
-        return _conv(self.one("SELECT * FROM conversations WHERE ig_user_id = ?", (ig_user_id,)))
+    def find_conversation(self, ig_user_id: str, account_id: int = 1) -> Conversation | None:
+        return _conv(self.one("SELECT * FROM conversations WHERE account_id = ? AND ig_user_id = ?",
+                              (account_id, ig_user_id)))
 
     def update_conversation(self, conversation_id: int, **fields: Any) -> None:
         if not fields:
@@ -261,12 +393,16 @@ class Database:
         return list(reversed(rows))
 
     # ---- личные контакты мастера: бот их не трогает ----
-    def is_personal_contact(self, ig_user_id: str, username: str | None) -> bool:
-        keys = [f"id:{ig_user_id}"] + ([f"user:{username.lower().lstrip('@')}"] if username else [])
+    def is_personal_contact(self, ig_user_id: str, username: str | None, account_id: int = 1) -> bool:
+        keys = [f"{account_id}:id:{ig_user_id}"] + (
+            [f"{account_id}:user:{username.lower().lstrip('@')}"] if username else [])
         return any(self.one("SELECT 1 FROM personal_contacts WHERE key = ?", (k,)) for k in keys)
 
-    def add_personal_contact(self, key: str) -> None:
-        self.execute("INSERT OR IGNORE INTO personal_contacts(key) VALUES (?)", (key,))
+    def add_personal_contact(self, key: str, account_id: int = 1) -> None:
+        self.execute("INSERT OR IGNORE INTO personal_contacts(key) VALUES (?)", (f"{account_id}:{key}",))
+
+    def remove_personal_contact(self, key: str, account_id: int = 1) -> None:
+        self.execute("DELETE FROM personal_contacts WHERE key = ?", (f"{account_id}:{key}",))
 
     def forget_conversation_content(self, conversation_id: int) -> None:
         """Диалог не про тату: не храним из него ни текста, ни истории."""

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import logging
 import os
@@ -12,10 +13,10 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from . import language
-from .agent import Agent, AgentError, AgentResult
+from .agent import Agent, AgentError, AgentResult, render_system_prompt
 from .classifier import TopicClassifier
 from .config import Settings
-from .db import Conversation, Database
+from .db import Account, Conversation, Database
 from .images import ImageStore
 from .instagram import IncomingEvent, InstagramClient, parse_webhook, split_text
 from .telegram import TelegramClient, conversation_buttons, draft_buttons, esc
@@ -32,6 +33,11 @@ def _utc(ts: float) -> datetime:
     return datetime.fromtimestamp(ts, tz=timezone.utc)
 
 
+# Аккаунт (страница студии), к которому относится текущее событие. Через него self.ig и self.tg
+# отдают токен этой страницы и Telegram-группу этой студии. Аккаунт 1 — первый подключённый (Губская).
+_current_account: contextvars.ContextVar[int] = contextvars.ContextVar("account", default=1)
+
+
 class Service:
     def __init__(
         self,
@@ -43,12 +49,20 @@ class Service:
         clock: Callable[[], float] = time.time,
         images: ImageStore | None = None,
         classifier: TopicClassifier | None = None,
+        ig_factory: Callable[[Account], Any] | None = None,
+        tg_factory: Callable[[str], Any] | None = None,
+        prompt_template: str | None = None,
     ):
         self.settings = settings
         self.db = db
         self.agent = agent
-        self.ig = ig
-        self.tg = tg
+        self._ig_default = ig
+        self._tg_default = tg  # общая группа: аккаунт 1 без своей группы, сводки и технические алерты
+        self.ig_factory = ig_factory
+        self.tg_factory = tg_factory
+        self.prompt_template = prompt_template
+        self._ig_cache: dict[int, tuple[str, Any]] = {}
+        self._tg_cache: dict[str, Any] = {}
         self.clock = clock
         self.images = images
         self.classifier = classifier
@@ -62,6 +76,79 @@ class Service:
         self._locks: dict[int, asyncio.Lock] = {}
         self._generation: dict[int, int] = {}
         self._tasks: set[asyncio.Task] = set()
+
+    # ------------------------------------------------------------------ аккаунты
+    @property
+    def ig(self):
+        acc_id = _current_account.get()
+        if acc_id == 1 or not self.ig_factory:
+            return self._ig_default
+        acc = self.db.get_account(acc_id)
+        if not acc or not acc.page_token:
+            return self._ig_default
+        cached = self._ig_cache.get(acc_id)
+        if not cached or cached[0] != acc.page_token:
+            cached = (acc.page_token, self.ig_factory(acc))
+            self._ig_cache[acc_id] = cached
+        return cached[1]
+
+    @ig.setter
+    def ig(self, value) -> None:
+        self._ig_default = value
+
+    @property
+    def tg(self):
+        acc = self.db.get_account(_current_account.get())
+        if not acc or not acc.telegram_chat_id or not self.tg_factory:
+            return self._tg_default
+        chat = str(acc.telegram_chat_id)
+        if chat not in self._tg_cache:
+            self._tg_cache[chat] = self.tg_factory(chat)
+        return self._tg_cache[chat]
+
+    @tg.setter
+    def tg(self, value) -> None:
+        self._tg_default = value
+
+    def _acc_id(self) -> int:
+        return _current_account.get()
+
+    def _account(self) -> Account:
+        acc = self.db.get_account(self._acc_id())
+        assert acc
+        return acc
+
+    def _launch_at(self, account_id: int) -> float:
+        """С какого момента бот работает в аккаунте: переписка до этого — «старые контакты»."""
+        if account_id == 1:
+            return self.settings.bot_launch_at
+        row = self.db.one("SELECT created_at FROM accounts WHERE id = ?", (account_id,))
+        return float(row["created_at"]) if row else self.settings.bot_launch_at
+
+    def base_prompt_for(self, account_id: int) -> str | None:
+        """Промпт студии без выученных правил. None: промпт по умолчанию из файла (аккаунт 1)."""
+        acc = self.db.get_account(account_id)
+        if account_id == 1 and not (acc and acc.knowledge_base):
+            return None
+        if not self.prompt_template or not acc:
+            return None
+        return render_system_prompt(self.prompt_template, acc.knowledge_base or "",
+                                    acc.studio_name or acc.label)
+
+    def system_for(self, account_id: int) -> str | None:
+        if self.learner:
+            return self.learner.system_prompt(account_id)
+        return self.base_prompt_for(account_id)
+
+    def _resolve_account(self, ig_id: str) -> Account | None:
+        acc = self.db.account_by_ig(ig_id) if ig_id else None
+        if acc:
+            return acc
+        default = self.db.get_account(1)
+        # Пока у аккаунта 1 не записан Instagram ID (до первого запуска с токеном), всё неизвестное — его.
+        if default and not default.ig_id:
+            return default
+        return None
 
     # ------------------------------------------------------------------ фон
     def _spawn(self, coro) -> None:
@@ -81,23 +168,40 @@ class Service:
     async def handle_instagram(self, payload: dict[str, Any]) -> int:
         handled = 0
         for event in parse_webhook(payload):
-            if not self.db.mark_event(f"{event.kind}:{event.mid}"):
+            acc = self._resolve_account(event.account_ig_id)
+            if acc is None:
+                log.info("instagram event for unknown account %s: skipped", event.account_ig_id)
+                continue
+            if acc.mode == "off":
+                continue
+            if not self.db.mark_event(f"{acc.id}:{event.kind}:{event.mid}"):
                 continue  # дубль: Meta повторяет доставку
             handled += 1
-            log.info("instagram event: %s", event.kind)
-            if event.kind == "message":
-                await self._on_client_message(event)
-            elif event.kind == "echo":
-                await self._on_echo(event)
-            elif event.kind == "deleted":
-                await self._on_deleted(event)
-            elif event.kind == "referral":
-                self._mark_from_ad(self.db.get_or_create_conversation(event.client_id))
+            log.info("instagram event: %s (account #%s, %s)", event.kind, acc.id, acc.mode)
+            token = _current_account.set(acc.id)
+            try:
+                if acc.mode == "observe":
+                    # Только статистика: кто и когда писал, без текста и без ответов бота.
+                    if event.kind in {"message", "echo"}:
+                        self.db.log_activity(acc.id, event.client_id,
+                                             "client" if event.kind == "message" else "human",
+                                             event.timestamp or self.clock())
+                    continue
+                if event.kind == "message":
+                    await self._on_client_message(event)
+                elif event.kind == "echo":
+                    await self._on_echo(event)
+                elif event.kind == "deleted":
+                    await self._on_deleted(event)
+                elif event.kind == "referral":
+                    self._mark_from_ad(self.db.get_or_create_conversation(event.client_id, acc.id))
+            finally:
+                _current_account.reset(token)
         return handled
 
     def _mark_from_ad(self, conv: Conversation) -> None:
         # Реклама студии ведёт только на тату-запросы. Личный контакт остаётся личным.
-        if conv.scope == "unknown" and not self.db.is_personal_contact(conv.ig_user_id, conv.username):
+        if conv.scope == "unknown" and not self.db.is_personal_contact(conv.ig_user_id, conv.username, conv.account_id):
             self.db.update_conversation(conv.id, scope="tattoo")
 
     def _count(self, key: str) -> None:
@@ -126,7 +230,8 @@ class Service:
         self._count("skipped")
 
     async def _on_client_message(self, ev: IncomingEvent) -> None:
-        conv = self.db.get_or_create_conversation(ev.client_id)
+        conv = self.db.get_or_create_conversation(ev.client_id, self._acc_id())
+        self.db.log_activity(conv.account_id, ev.client_id, "client", ev.timestamp or self.clock())
         if ev.from_ad:
             self._mark_from_ad(conv)
             conv = self.db.get_conversation(conv.id) or conv
@@ -174,13 +279,13 @@ class Service:
             username = await self.ig.get_username(conv.ig_user_id)
             if username:
                 self.db.update_conversation(conv.id, username=username)
-        if self.db.is_personal_contact(conv.ig_user_id, username):
+        if self.db.is_personal_contact(conv.ig_user_id, username, conv.account_id):
             return "personal"
         old_contact = False
         if self.settings.skip_existing_contacts:
             # Переписка до запуска бота: бот может ответить, если сообщение про тату, но только черновиком.
             # Сообщения, пришедшие сейчас, тоже лежат в Instagram; старыми считаем те, что раньше запуска.
-            old_contact = bool(await self.ig.had_messages_before(conv.ig_user_id, self.settings.bot_launch_at))
+            old_contact = bool(await self.ig.had_messages_before(conv.ig_user_id, self._launch_at(conv.account_id)))
             if old_contact:
                 self.db.update_conversation(conv.id, review_required=True)
         if not self.classifier:
@@ -217,14 +322,15 @@ class Service:
             await self.alert(f"Необработанная ошибка в диалоге #{conversation_id}: {esc(e)}")
 
     async def _on_echo(self, ev: IncomingEvent) -> None:
-        conv = self.db.find_conversation(ev.client_id)
+        acc_id = self._acc_id()
+        conv = self.db.find_conversation(ev.client_id, acc_id)
         if conv is None:
             if self.settings.topic_filter:
                 # Мастер написала первой: это её переписка. Запоминаем только сам факт, без текста.
-                conv = self.db.get_or_create_conversation(ev.client_id)
+                conv = self.db.get_or_create_conversation(ev.client_id, acc_id)
                 self.db.update_conversation(conv.id, scope="personal")
                 return
-            conv = self.db.get_or_create_conversation(ev.client_id)
+            conv = self.db.get_or_create_conversation(ev.client_id, acc_id)
         if self.db.one("SELECT id FROM messages WHERE mid = ? OR echo_mid = ?", (ev.mid, ev.mid)):
             log.info("dialog #%s: own echo (known id)", conv.id)
             return  # наше собственное сообщение, уже сопоставлено
@@ -249,6 +355,7 @@ class Service:
 
         # Сообщение отправлено не нашим приложением: менеджер из Instagram или Business Suite.
         log.info("dialog #%s: manager replied directly, bot paused", conv.id)
+        self.db.log_activity(conv.account_id, conv.ig_user_id, "human", ev.timestamp or self.clock())
         if self.learner and ev.text:
             pending = self.db.one(
                 "SELECT text FROM drafts WHERE conversation_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
@@ -313,6 +420,16 @@ class Service:
 
     # ------------------------------------------------------------------ основной ход
     async def process(self, conversation_id: int) -> None:
+        conv = self.db.get_conversation(conversation_id)
+        if conv is None:
+            return
+        token = _current_account.set(conv.account_id)
+        try:
+            await self._process(conversation_id)
+        finally:
+            _current_account.reset(token)
+
+    async def _process(self, conversation_id: int) -> None:
         async with self._lock(conversation_id):
             conv = self.db.get_conversation(conversation_id)
             if conv is None:
@@ -374,7 +491,8 @@ class Service:
                 raise ValueError(f"Unknown tool {name}")
 
             try:
-                result = await self.agent.respond(conv.llm_history, user_content, execute_tool)
+                result = await self.agent.respond(conv.llm_history, user_content, execute_tool,
+                                                  system=self.system_for(conv.account_id))
             except AgentError as e:
                 log.info("dialog #%s: agent failed, template reply", conversation_id)
                 await self._on_agent_failure(conv, user_content, ids, lang, e, escalated["done"])
@@ -539,7 +657,7 @@ class Service:
         if await self.send_to_client(conversation_id, text):
             self.db.update_conversation(conversation_id, needs_disclosure=False)
 
-    async def send_to_client(self, conversation_id: int, text: str) -> bool:
+    async def send_to_client(self, conversation_id: int, text: str, author: str = "bot") -> bool:
         conv = self.db.get_conversation(conversation_id)
         assert conv
         now = self.clock()
@@ -551,6 +669,7 @@ class Service:
             for chunk in split_text(text):
                 row_id = self.db.add_message(conversation_id, "bot", chunk, created_at=now, processed=True)
                 mid = await self.ig.send_text(conv.ig_user_id, chunk)
+                self.db.log_activity(conv.account_id, conv.ig_user_id, author, now)
                 if mid:
                     self.db.execute("UPDATE messages SET mid = ? WHERE id = ? AND mid IS NULL", (mid, row_id))
         except Exception as e:
@@ -583,7 +702,29 @@ class Service:
             await self._on_tg_message(update["message"])
 
     def _from_our_chat(self, chat: dict[str, Any] | None) -> bool:
-        return bool(chat) and str(chat.get("id")) == str(self.settings.telegram_chat_id)
+        if not chat:
+            return False
+        chat_id = str(chat.get("id"))
+        return chat_id == str(self.settings.telegram_chat_id) or self.db.account_by_chat(chat_id) is not None
+
+    def _chat_account(self, chat: dict[str, Any] | None) -> int | None:
+        """Группа конкретной студии → её аккаунт. Общая группа → None (видит все аккаунты)."""
+        chat_id = str((chat or {}).get("id"))
+        if chat_id == str(self.settings.telegram_chat_id):
+            return None
+        acc = self.db.account_by_chat(chat_id)
+        return acc.id if acc else None
+
+    def _object_account(self, action: str, obj_id: int) -> int | None:
+        if action in {"learn_ok", "learn_no"}:
+            row = self.db.one("SELECT account_id FROM learned_rules WHERE id = ?", (obj_id,))
+            return row["account_id"] if row else None
+        if action in {"send", "edit", "grab"}:
+            row = self.db.one("SELECT c.account_id FROM drafts d JOIN conversations c ON c.id = d.conversation_id "
+                              "WHERE d.id = ?", (obj_id,))
+            return row["account_id"] if row else None
+        conv = self.db.get_conversation(obj_id)
+        return conv.account_id if conv else None
 
     async def _on_callback(self, cq: dict[str, Any]) -> None:
         message = cq.get("message") or {}
@@ -595,11 +736,21 @@ class Service:
         if not raw_id.isdigit():
             return
         obj_id = int(raw_id)
-        answer = await self._run_action(action, obj_id, who)
-        await self._safe(self.tg.answer_callback(cq.get("id", ""), answer))
-        if action in {"learn_ok", "learn_no"} and message.get("message_id"):
-            await self._safe(self.tg.edit_markup(message["message_id"], None))
-            await self._tg_send(f"🧠 {who}: правило #{obj_id} — {esc(answer.lower())}")
+        obj_acc = self._object_account(action, obj_id)
+        chat_acc = self._chat_account(message.get("chat"))
+        foreign = chat_acc is not None and obj_acc is not None and obj_acc != chat_acc
+        token = _current_account.set(chat_acc if foreign else (obj_acc or chat_acc or 1))
+        try:
+            if foreign:
+                answer = "Это диалог другой студии"
+            else:
+                answer = await self._run_action(action, obj_id, who)
+            await self._safe(self.tg.answer_callback(cq.get("id", ""), answer))
+            if action in {"learn_ok", "learn_no"} and message.get("message_id"):
+                await self._safe(self.tg.edit_markup(message["message_id"], None))
+                await self._tg_send(f"🧠 {who}: правило #{obj_id} — {esc(answer.lower())}")
+        finally:
+            _current_account.reset(token)
 
     async def _run_action(self, action: str, obj_id: int, who: str) -> str:
         if action in {"learn_ok", "learn_no"}:
@@ -668,6 +819,21 @@ class Service:
     async def _on_tg_message(self, message: dict[str, Any]) -> None:
         if not self._from_our_chat(message.get("chat")):
             return
+        chat_acc = self._chat_account(message.get("chat"))
+        reply_to = message.get("reply_to_message") or {}
+        pending = self.db.one(
+            "SELECT draft_id FROM tg_pending_edits WHERE tg_prompt_message_id = ?", (reply_to.get("message_id"),)
+        )
+        acc_id = (self._object_account("edit", pending["draft_id"]) if pending else None) or chat_acc or 1
+        if chat_acc is not None and acc_id != chat_acc:
+            return
+        token = _current_account.set(acc_id)
+        try:
+            await self._on_tg_message_in_account(message)
+        finally:
+            _current_account.reset(token)
+
+    async def _on_tg_message_in_account(self, message: dict[str, Any]) -> None:
         command = (message.get("text") or "").strip()
         if command.startswith(("/personal", "/bot", "/forget")):
             await self._on_command(command)
@@ -688,7 +854,7 @@ class Service:
             await self._tg_send("Этот черновик уже неактуален, исправление не отправлено.")
             return
         cid = draft["conversation_id"]
-        ok = await self.send_to_client(cid, text)
+        ok = await self.send_to_client(cid, text, author="human")
         self.db.execute("UPDATE drafts SET status = ? WHERE id = ?", ("edited" if ok else "expired", draft["id"]))
         if ok:
             self.db.add_note(cid, f"The manager edited your previous reply before sending. The client actually received: «{text}»")
@@ -704,12 +870,12 @@ class Service:
         name = name.split("@")[0]
         if name == "/learn":
             await self._tg_send("🧠 Разбираю ответы менеджера…")
-            self._spawn(self.learner.run(force=True))
+            self._spawn(self.learner.run(force=True, account_id=self._acc_id()))
         elif name == "/rules":
-            await self._tg_send(self.learner.rules_listing())
+            await self._tg_send(self.learner.rules_listing(self._acc_id()))
         elif name == "/unrule":
             arg = arg.strip().lstrip("#")
-            ok = arg.isdigit() and self.learner.remove(int(arg))
+            ok = arg.isdigit() and self.learner.remove(int(arg), self._acc_id())
             await self._tg_send(f"🗑 Правило #{esc(arg)} удалено, бот его больше не применяет." if ok
                                 else "Не нашёл такое принятое правило. Список: /rules")
 
@@ -722,11 +888,12 @@ class Service:
         if not username:
             await self._tg_send("Укажите ник: /personal @username или /bot @username")
             return
-        conv_row = self.db.one("SELECT id FROM conversations WHERE LOWER(username) = ?", (username,))
+        conv_row = self.db.one("SELECT id FROM conversations WHERE account_id = ? AND LOWER(username) = ?",
+                               (self._acc_id(), username))
         if conv_row is None and name == "/bot":
             conv_row = await self._find_by_instagram_username(username)
         if name == "/personal":
-            self.db.add_personal_contact(f"user:{username}")
+            self.db.add_personal_contact(f"user:{username}", self._acc_id())
             if conv_row:
                 self._leave_to_artist(conv_row["id"], "personal")
             await self._tg_send(f"🔒 @{esc(username)} в личных контактах, бот не будет отвечать и хранить переписку.")
@@ -738,7 +905,7 @@ class Service:
             await self.forget_conversation(conv_row["id"])
             await self._tg_send(f"🗑 Данные @{esc(username)} удалены: переписка, фото, заявки и история для модели.")
         elif name == "/bot":
-            self.db.execute("DELETE FROM personal_contacts WHERE key = ?", (f"user:{username}",))
+            self.db.remove_personal_contact(f"user:{username}", self._acc_id())
             if not conv_row:
                 await self._tg_send(f"Диалог с @{esc(username)} не найден. Бот увидит его, когда клиент напишет.")
                 return
@@ -748,7 +915,8 @@ class Service:
     async def _find_by_instagram_username(self, username: str):
         """У диалогов, оставленных мастеру, ник не хранится: спрашиваем Instagram по каждому такому диалогу."""
         rows = self.db.all(
-            "SELECT id, ig_user_id FROM conversations WHERE username IS NULL ORDER BY last_activity_at DESC LIMIT 300"
+            "SELECT id, ig_user_id FROM conversations WHERE account_id = ? AND username IS NULL "
+            "ORDER BY last_activity_at DESC LIMIT 300", (self._acc_id(),)
         )
         for r in rows:
             name = await self.ig.get_username(r["ig_user_id"])
@@ -787,7 +955,11 @@ class Service:
                 break
 
     async def alert(self, text: str) -> None:
-        await self._tg_send(f"⚠️ {text}")
+        """Технические алерты — всегда в общую группу."""
+        try:
+            await self._tg_default.send(f"⚠️ {text}")
+        except Exception:
+            log.exception("telegram alert failed")
 
     async def _tg_send(self, text: str, markup: dict | None = None, force_reply: bool = False) -> int:
         try:
@@ -819,14 +991,24 @@ class Service:
         spend_month = self.db.spend_since(self._month_start())
         budget = self.settings.monthly_budget_usd
         pct = f" ({spend_month / budget * 100:.0f}% бюджета)" if budget > 0 else ""
-        await self._tg_send(
+        per_account = []
+        for acc in self.db.list_accounts():
+            if acc.mode == "off":
+                continue
+            row = self.db.one(
+                "SELECT COUNT(DISTINCT contact_id) AS d, SUM(author = 'client') AS c FROM activity "
+                "WHERE account_id = ? AND created_at >= ?", (acc.id, day_start))
+            mode = {"bot": "бот", "observe": "статистика"}.get(acc.mode, acc.mode)
+            per_account.append(f"• {esc(acc.label)} ({mode}): диалогов {row['d'] or 0}, сообщений клиентов {row['c'] or 0}")
+        accounts_block = ("\n\n<b>По аккаунтам</b>\n" + "\n".join(per_account)) if len(per_account) > 1 else ""
+        await self._tg_default.send(
             f"📊 <b>Сводка за {day}</b>\n"
             f"Диалогов: {dialogs}\n"
             f"Сообщений: клиентов {counts.get('client', 0)}, бота {counts.get('bot', 0)}, менеджера {counts.get('manager', 0)}\n"
             f"Эскалаций: {self.db.kv_get(f'escalations:{day}', '0')}, заявок на запись: {bookings}\n"
             f"Диалогов не про тату оставлено мастеру: {self.db.kv_get(f'skipped:{day}', '0')}\n"
             f"Расход сегодня: ${spend_day:.2f}\n"
-            f"Расход за месяц: ${spend_month:.2f}{pct}"
+            f"Расход за месяц: ${spend_month:.2f}{pct}{accounts_block}"
         )
 
     async def check_token(self) -> None:
@@ -908,13 +1090,39 @@ class Service:
                 log.info("telegram webhook set")
             except Exception:
                 log.exception("telegram setWebhook failed")
-        if self.settings.ig_access_token or self.db.kv_get("ig_token"):
+        default = self.db.get_account(1)
+        if self.settings.ig_access_token or self.db.kv_get("ig_token") or (default and default.page_token):
             try:
-                await self.ig.subscribe_app(self.settings.ig_subscribe_fields or None)
+                await self._ig_default.subscribe_app(self.settings.ig_subscribe_fields or None)
                 log.info("instagram account subscribed to webhooks")
             except Exception as e:
                 log.exception("instagram subscribed_apps failed")
                 await self.alert(f"Не удалось подписать аккаунт Instagram на webhook: {esc(e)}")
+            if default and not default.ig_id and hasattr(self._ig_default, "page_info"):
+                # Запоминаем, какой Instagram у аккаунта 1: по нему распределяются события между студиями.
+                try:
+                    info = await self._ig_default.page_info()
+                    if info.get("ig_id") and not self.db.account_by_ig(info["ig_id"]):
+                        self.db.update_account(1, page_id=info.get("page_id"), page_name=info.get("page_name"),
+                                               ig_id=info["ig_id"], ig_username=info.get("ig_username"))
+                except Exception:
+                    log.exception("could not read the default page info")
+        for acc in self.db.list_accounts():
+            if acc.id != 1 and acc.page_token and acc.mode != "off":
+                await self.subscribe_account(acc)
+
+    async def subscribe_account(self, acc: Account) -> bool:
+        token = _current_account.set(acc.id)
+        try:
+            await self.ig.subscribe_app(self.settings.ig_subscribe_fields or None)
+            log.info("account #%s subscribed to webhooks", acc.id)
+            return True
+        except Exception as e:
+            log.exception("subscribe failed for account %s", acc.id)
+            await self.alert(f"Не удалось подписать {esc(acc.label)} на сообщения: {esc(e)}")
+            return False
+        finally:
+            _current_account.reset(token)
 
     async def tick(self) -> None:
         """Вызывается раз в минуту планировщиком."""

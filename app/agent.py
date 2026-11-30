@@ -53,6 +53,19 @@ class AgentResult:
     model: str = ""
 
 
+NO_KB_TEXT = ("(This studio has no knowledge base yet. Do not state any prices, styles or policies: tell the client "
+              "the artist will reply, and call escalate_to_manager.)")
+
+
+def load_prompt_template(settings: Settings) -> str:
+    with open(settings.system_prompt_path, encoding="utf-8") as f:
+        return f.read()
+
+
+def render_system_prompt(template: str, knowledge_base: str, studio_name: str) -> str:
+    return template.replace("{{KNOWLEDGE_BASE}}", knowledge_base or NO_KB_TEXT).replace("{{STUDIO_NAME}}", studio_name)
+
+
 def load_system_prompt(settings: Settings) -> str:
     with open(settings.system_prompt_path, encoding="utf-8") as f:
         prompt = f.read()
@@ -72,13 +85,14 @@ class Agent:
         """Меняется только при запуске и когда менеджер принимает выученные правила (редко)."""
         self.system = [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
 
-    def build_request(self, messages: list[dict[str, Any]]) -> dict[str, Any]:
+    def build_request(self, messages: list[dict[str, Any]], system: str | None = None) -> dict[str, Any]:
         model = self.settings.claude_model
         betas = [THINKING_BINDING_BETA]
         params: dict[str, Any] = {
             "model": model,
             "max_tokens": self.settings.claude_max_tokens,
-            "system": self.system,
+            "system": self.system if system is None else
+            [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             "tools": TOOLS,
             "messages": messages,
             # Автокэш последнего блока: история диалога тоже читается из кэша.
@@ -100,23 +114,25 @@ class Agent:
         history: list[dict[str, Any]],
         user_content: list[dict[str, Any]],
         execute_tool: ToolExecutor,
+        system: str | None = None,
     ) -> AgentResult:
+        """system: промпт аккаунта (у каждой студии своя база знаний); None — промпт по умолчанию."""
         new_messages: list[dict[str, Any]] = [{"role": "user", "content": user_content}]
         tool_calls: list[ToolCall] = []
         totals: dict[str, Any] = {"input": 0, "output": 0, "cache_write": 0, "cache_read": 0, "cost": 0.0}
         try:
-            return await self._loop(history, new_messages, tool_calls, totals, execute_tool)
+            return await self._loop(history, new_messages, tool_calls, totals, execute_tool, system)
         except AgentError as e:
             e.tool_calls = tool_calls
             e.usage = totals
             e.cost_usd = totals.get("cost", 0.0)
             raise
 
-    async def _loop(self, history, new_messages, tool_calls, totals, execute_tool) -> AgentResult:
+    async def _loop(self, history, new_messages, tool_calls, totals, execute_tool, system=None) -> AgentResult:
         total_cost = 0.0
         served_model = self.settings.claude_model
         for _ in range(self.settings.max_tool_iterations):
-            params = self.build_request(history + new_messages)
+            params = self.build_request(history + new_messages, system)
             try:
                 response = await self.client.with_options(
                     timeout=self.settings.claude_timeout_seconds

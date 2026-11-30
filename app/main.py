@@ -12,7 +12,7 @@ import anthropic
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
-from .agent import Agent, load_system_prompt
+from .agent import Agent, load_prompt_template, load_system_prompt
 from .classifier import TopicClassifier
 from .config import Settings
 from .db import Database
@@ -38,12 +38,24 @@ def build_service(settings: Settings) -> Service:
     client = anthropic.AsyncAnthropic(max_retries=2)
     base_prompt = load_system_prompt(settings)
     agent = Agent(settings, client, base_prompt)
-    ig = InstagramClient(lambda: db.kv_get("ig_token") or settings.ig_access_token, settings.graph_api_version,
-                         mode=settings.ig_api_mode)
+    def default_token() -> str:
+        acc = db.get_account(1)
+        return (acc.page_token if acc and acc.page_token else None) or db.kv_get("ig_token") or settings.ig_access_token
+
+    ig = InstagramClient(default_token, settings.graph_api_version, mode=settings.ig_api_mode)
     tg = TelegramClient(settings.telegram_bot_token, settings.telegram_chat_id)
+
+    def ig_factory(acc):
+        # Токен читается из базы при каждом запросе: после переподключения страницы подхватится новый.
+        return InstagramClient(lambda: (db.get_account(acc.id).page_token or ""), settings.graph_api_version,
+                               http=ig.http, mode="facebook")
+
+    def tg_factory(chat_id: str):
+        return TelegramClient(settings.telegram_bot_token, chat_id, http=tg.http)
     images = ImageStore(client, settings.retention_days) if settings.attach_images else None
     classifier = TopicClassifier(client, settings.classifier_model) if settings.topic_filter else None
-    service = Service(settings, db, agent, ig, tg, images=images, classifier=classifier)
+    service = Service(settings, db, agent, ig, tg, images=images, classifier=classifier,
+                      ig_factory=ig_factory, tg_factory=tg_factory, prompt_template=load_prompt_template(settings))
     service.learner = Learner(service, base_prompt)
     service.learner.apply()  # выученные и принятые правила — в системный промпт
     return service

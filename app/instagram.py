@@ -34,6 +34,7 @@ class IncomingEvent:
     attachments: list[dict[str, Any]] = field(default_factory=list)
     timestamp: float = 0.0  # секунды
     from_ad: bool = False  # клиент пришёл из рекламы «Написать в Direct»
+    account_ig_id: str = ""  # entry.id: Instagram-аккаунт студии, которой написали
 
 
 def _is_ad(referral: dict[str, Any] | None) -> bool:
@@ -46,40 +47,47 @@ def parse_webhook(payload: dict[str, Any]) -> list[IncomingEvent]:
     if payload.get("object") != "instagram":
         return events
     for entry in payload.get("entry", []):
-        for item in entry.get("messaging", []):
-            message = item.get("message")
-            ts = float(item.get("timestamp", 0)) / 1000.0
-            sender = str(item.get("sender", {}).get("id", ""))
-            recipient = str(item.get("recipient", {}).get("id", ""))
-            if not message and _is_ad(item.get("referral")):
-                # Клиент открыл Direct из рекламы, но ещё ничего не написал.
-                events.append(IncomingEvent("referral", client_id=sender, mid=f"ref:{sender}:{int(ts)}",
-                                            timestamp=ts, from_ad=True))
-                continue
-            if not message or not message.get("mid"):
-                continue
-            if message.get("is_deleted"):
-                events.append(IncomingEvent("deleted", client_id=sender, mid=message["mid"], timestamp=ts))
-                continue
-            attachments = [
-                {"type": a.get("type", "file"), "url": (a.get("payload") or {}).get("url", "")}
-                for a in message.get("attachments", []) or []
-            ]
-            if message.get("is_echo"):
-                # Эхо: отправитель наш аккаунт, клиент в recipient.
-                events.append(
-                    IncomingEvent("echo", client_id=recipient, mid=message["mid"], text=message.get("text", ""),
-                                  attachments=attachments, timestamp=ts)
-                )
-                continue
-            if message.get("is_unsupported"):
-                attachments.append({"type": "unsupported", "url": ""})
-            events.append(
-                IncomingEvent("message", client_id=sender, mid=message["mid"], text=message.get("text", ""),
-                              attachments=attachments, timestamp=ts,
-                              from_ad=_is_ad(message.get("referral")) or _is_ad(item.get("referral")))
-            )
+        first = len(events)
+        _collect_entry(entry, events)
+        for ev in events[first:]:
+            ev.account_ig_id = str(entry.get("id", ""))
     return events
+
+
+def _collect_entry(entry: dict[str, Any], events: list[IncomingEvent]) -> None:
+    for item in entry.get("messaging", []):
+        message = item.get("message")
+        ts = float(item.get("timestamp", 0)) / 1000.0
+        sender = str(item.get("sender", {}).get("id", ""))
+        recipient = str(item.get("recipient", {}).get("id", ""))
+        if not message and _is_ad(item.get("referral")):
+            # Клиент открыл Direct из рекламы, но ещё ничего не написал.
+            events.append(IncomingEvent("referral", client_id=sender, mid=f"ref:{sender}:{int(ts)}",
+                                        timestamp=ts, from_ad=True))
+            continue
+        if not message or not message.get("mid"):
+            continue
+        if message.get("is_deleted"):
+            events.append(IncomingEvent("deleted", client_id=sender, mid=message["mid"], timestamp=ts))
+            continue
+        attachments = [
+            {"type": a.get("type", "file"), "url": (a.get("payload") or {}).get("url", "")}
+            for a in message.get("attachments", []) or []
+        ]
+        if message.get("is_echo"):
+            # Эхо: отправитель наш аккаунт, клиент в recipient.
+            events.append(
+                IncomingEvent("echo", client_id=recipient, mid=message["mid"], text=message.get("text", ""),
+                              attachments=attachments, timestamp=ts)
+            )
+            continue
+        if message.get("is_unsupported"):
+            attachments.append({"type": "unsupported", "url": ""})
+        events.append(
+            IncomingEvent("message", client_id=sender, mid=message["mid"], text=message.get("text", ""),
+                          attachments=attachments, timestamp=ts,
+                          from_ad=_is_ad(message.get("referral")) or _is_ad(item.get("referral")))
+        )
 
 
 def split_text(text: str, limit: int = IG_TEXT_LIMIT) -> list[str]:
@@ -242,6 +250,17 @@ class InstagramClient:
         self._raise_clean(resp, "Аккаунт Instagram")
         data = resp.json()
         return str(data.get("user_id") or data.get("id")), data.get("username", "")
+
+    async def page_info(self) -> dict:
+        """Режим facebook: страница токена и привязанный к ней Instagram."""
+        resp = await self.http.get(f"{self.base}/me",
+                                   params={"fields": "id,name,instagram_business_account{id,username}"},
+                                   headers={"Authorization": f"Bearer {self._token()}"})
+        self._raise_clean(resp, "Страница")
+        data = resp.json()
+        ig = data.get("instagram_business_account") or {}
+        return {"page_id": data.get("id"), "page_name": data.get("name"),
+                "ig_id": ig.get("id"), "ig_username": ig.get("username")}
 
     async def fetch_history(self, max_conversations: int = 300,
                             progress=lambda _msg: None) -> list[dict]:
