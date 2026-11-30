@@ -24,6 +24,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .classifier import TopicClassifier
 from .config import Settings
+from .i18n import lang_of, remember, switcher, t
 from .history_analysis import Message, Thread, analyze_threads, estimate, find_owner, read_export
 from .service import Service
 from .telegram import esc
@@ -130,9 +131,10 @@ class AnalysisRunner:
             self.running = False
 
 
-def _page(body: str) -> str:
-    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>Анализ переписки</title>
+def _page(body: str, request: Request | None = None) -> HTMLResponse:
+    lang = lang_of(request) if request else "ru"
+    html = f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{t(lang, 'an_title')}</title>
 <style>
 :root{{--bg:#f6f5f2;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--accent:#0a66ff;--border:#ddd;--warn:#b25000}}
 @media (prefers-color-scheme: dark){{:root{{--bg:#121214;--card:#1c1c1f;--text:#f2f2f3;--muted:#9a9aa1;--accent:#3a82ff;--border:#333;--warn:#ffb067}}}}
@@ -146,7 +148,10 @@ button,input[type=number]{{font:inherit;border-radius:10px;padding:8px 14px}}
 button{{background:var(--accent);color:#fff;border:0;cursor:pointer}}
 input[type=number]{{border:1px solid var(--border);background:var(--bg);color:var(--text);width:110px}}
 label{{margin-right:12px}} h2{{margin-top:0}}
-</style></head><body><main>{body}</main></body></html>"""
+.lang{{float:right;font-size:14px;margin-top:6px}} .lang a{{color:var(--accent)}}
+</style></head><body><main>{switcher(request) if request else ""}{body}</main></body></html>"""
+    response = HTMLResponse(html)
+    return remember(request, response) if request else response
 
 
 def build_router(settings: Settings, service: Service) -> APIRouter:
@@ -158,69 +163,65 @@ def build_router(settings: Settings, service: Service) -> APIRouter:
             raise HTTPException(status_code=403)
 
     @router.get("/admin/analysis", response_class=HTMLResponse)
-    async def page(token: str = ""):
+    async def page(request: Request, token: str = ""):
         check(token)
+        lg = lang_of(request)
         st = runner.state()
         status = st.get("status", "idle")
-        parts = ["<h1>Анализ переписки и черновики базы знаний</h1>"]
+        parts = [f"<h1>{t(lg, 'an_title')}</h1>"]
         form = f"""<form method="post" action="/admin/analysis/start">
 <input type="hidden" name="token" value="{esc(token)}">
-<label>Диалогов, не больше <input type="number" name="max_conversations" value="300" min="10" max="2000"></label>
-<label>Лимит расходов, $ <input type="number" name="max_usd" value="15" min="1" max="200" step="1"></label>
-<button type="submit">Запустить анализ</button></form>
-<p class="muted">Сервер загрузит последние диалоги (по ~20 последних сообщений в каждом), уберёт имена, ники, телефоны
-и ссылки, отбросит личные диалоги и составит черновики. Сырая переписка не сохраняется.
-Если оценка расходов выше лимита, анализ остановится до вызова модели.</p>"""
+<label>{t(lg, 'an_max')} <input type="number" name="max_conversations" value="300" min="10" max="2000"></label>
+<label>{t(lg, 'an_limit')} <input type="number" name="max_usd" value="15" min="1" max="200" step="1"></label>
+<button type="submit">{t(lg, 'an_run')}</button></form>
+<p class="muted">{t(lg, 'an_api_hint')}</p>"""
         if status == "running" or runner.running:
-            parts.append(f"<div class='card'><h2>Идёт анализ…</h2><p>{esc(st.get('step', ''))}</p>"
-                         "<p class='muted'>Страница обновится сама.</p></div>"
+            parts.append(f"<div class='card'><h2>{t(lg, 'an_running')}</h2><p>{esc(st.get('step', ''))}</p>"
+                         f"<p class='muted'>{t(lg, 'an_autoreload')}</p></div>"
                          "<script>setTimeout(()=>location.reload(),5000)</script>")
         else:
             if status == "error":
-                parts.append(f"<div class='card'><p class='warn'>Ошибка: {esc(st.get('error', ''))}</p></div>")
+                parts.append(f"<div class='card'><p class='warn'>{t(lg, 'an_error')}: {esc(st.get('error', ''))}</p></div>")
             if status == "too_expensive":
-                parts.append(f"<div class='card'><p class='warn'>{esc(st.get('step', ''))}. "
-                             "Уменьшите число диалогов или поднимите лимит.</p></div>")
-            parts.append(f"<div class='card'><h2>Из Instagram через API</h2>{form}</div>")
-            parts.append(f"""<div class='card'><h2>Из ZIP-выгрузки Instagram</h2>
-<p class="muted">Если API не отдаёт переписку (большая история, таймауты Meta), загрузите выгрузку: Instagram мастера →
-Центр аккаунтов → Ваша информация и разрешения → Экспорт информации → только «Сообщения», за всё время, формат JSON,
-низкое качество медиа. Архив разбирается на сервере и сразу удаляется.</p>
+                parts.append(f"<div class='card'><p class='warn'>{esc(st.get('step', ''))}. {t(lg, 'an_too_much')}</p></div>")
+            parts.append(f"<div class='card'><h2>{t(lg, 'an_api')}</h2>{form}</div>")
+            js = json.dumps({"choose": t(lg, "an_choose"), "uploading": t(lg, "an_uploading"),
+                             "err": t(lg, "an_upload_err"), "net": t(lg, "an_net_err")}, ensure_ascii=False)
+            parts.append(f"""<div class='card'><h2>{t(lg, 'an_zip')}</h2>
+<p class="muted">{t(lg, 'an_zip_hint')}</p>
 <input type="file" id="zip" accept=".zip,application/zip">
-<label>Диалогов, не больше <input type="number" id="zmax" value="300" min="10" max="2000"></label>
-<label>Лимит, $ <input type="number" id="zusd" value="15" min="1" max="200"></label>
-<button type="button" id="up">Загрузить и запустить</button>
+<label>{t(lg, 'an_max')} <input type="number" id="zmax" value="300" min="10" max="2000"></label>
+<label>{t(lg, 'an_limit')} <input type="number" id="zusd" value="15" min="1" max="200"></label>
+<button type="button" id="up">{t(lg, 'an_upload')}</button>
 <p id="upstatus" class="muted"></p>
 <script>
+const L = {js};
 document.getElementById("up").onclick = () => {{
   const f = document.getElementById("zip").files[0];
   const st = document.getElementById("upstatus");
-  if (!f) {{ st.textContent = "Выберите файл .zip"; return; }}
+  if (!f) {{ st.textContent = L.choose; return; }}
   const q = new URLSearchParams({{token: {json.dumps(token)}, max_conversations: document.getElementById("zmax").value,
                                   max_usd: document.getElementById("zusd").value}});
   const x = new XMLHttpRequest();
   x.open("POST", "/admin/analysis/upload?" + q.toString());
   x.setRequestHeader("Content-Type", "application/zip");
-  x.upload.onprogress = (e) => {{ if (e.lengthComputable) st.textContent = "Загрузка: " + Math.round(e.loaded / e.total * 100) + "%"; }};
-  x.onload = () => {{ if (x.status < 300) location.reload(); else st.textContent = "Ошибка загрузки: " + x.status + " " + x.responseText; }};
-  x.onerror = () => {{ st.textContent = "Сеть оборвалась, попробуйте ещё раз"; }};
+  x.upload.onprogress = (e) => {{ if (e.lengthComputable) st.textContent = L.uploading + ": " + Math.round(e.loaded / e.total * 100) + "%"; }};
+  x.onload = () => {{ if (x.status < 300) location.reload(); else st.textContent = L.err + ": " + x.status + " " + x.responseText; }};
+  x.onerror = () => {{ st.textContent = L.net; }};
   x.send(f);
 }};
 </script></div>""")
         if status == "done":
             finished = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(st.get("finished_at", 0)))
-            parts.append(f"""<div class='card'><h2>Результат от {finished}, @{esc(st.get('account', ''))}</h2>
-<p>Диалогов загружено: {st.get('conversations', 0)}. Про тату: {st.get('tattoo', 0)}, прочих: {st.get('personal', 0)}.
-Потрачено: ${st.get('cost_usd', 0):.2f}.</p>
-<p class="muted">Это черновики: проверьте цены и условия с мастером, прежде чем бот начнёт ими пользоваться.</p></div>""")
-            for title, key in (("Черновик базы знаний", "knowledge_base"), ("Стиль мастера", "style_guide"),
-                               ("Тестовые вопросы", "test_cases")):
-                parts.append(f"<div class='card'><h2>{title}</h2><textarea readonly>{esc(st.get(key) or '')}</textarea></div>")
+            parts.append(f"""<div class='card'><h2>{esc(t(lg, 'an_result', when=finished, account=st.get('account', '')))}</h2>
+<p>{t(lg, 'an_counts', n=st.get('conversations', 0), t=st.get('tattoo', 0), p=st.get('personal', 0), c=f"{st.get('cost_usd', 0):.2f}")}</p>
+<p class="muted">{t(lg, 'an_drafts_hint')}</p></div>""")
+            for title_key, key in (("an_kb", "knowledge_base"), ("an_style", "style_guide"), ("an_tests", "test_cases")):
+                parts.append(f"<div class='card'><h2>{t(lg, title_key)}</h2><textarea readonly>{esc(st.get(key) or '')}</textarea></div>")
             contacts = st.get("personal_contacts") or []
-            parts.append("<div class='card'><h2>Возможные личные контакты</h2><p class='muted'>Диалоги не про тату. "
-                         "Проверьте список и отправьте нужные в Telegram командой /personal @ник.</p>"
+            parts.append(f"<div class='card'><h2>{t(lg, 'an_personal')}</h2><p class='muted'>{t(lg, 'an_personal_hint')}</p>"
                          f"<textarea readonly style='min-height:160px'>{esc(chr(10).join('@' + c for c in contacts))}</textarea></div>")
-        return _page("".join(parts))
+        return _page("".join(parts), request)
 
     @router.post("/admin/analysis/start")
     async def start(request: Request):

@@ -274,3 +274,10 @@ async def test_list_shrinks_on_meta_timeouts_too():
 
     convs = await make_ig(handler).fetch_history(10)
     assert len(convs) == 1 and limits[-1] == "2"
+
+
+def test_analysis_page_in_english(env, settings, monkeypatch):
+    app, _ = make_app(env, settings, monkeypatch, [])
+    with TestClient(app) as c:
+        page = c.get("/admin/analysis", params={"token": "admin123", "lang": "en"}).text
+    assert "Conversation analysis" in page and "Run analysis" in page and "Анализ" not in page

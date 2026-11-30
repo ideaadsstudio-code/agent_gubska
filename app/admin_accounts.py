@@ -23,6 +23,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .config import Settings
 from .db import Account
+from .i18n import lang_of, remember, switcher, t
 from .service import Service
 from .telegram import esc
 
@@ -30,7 +31,7 @@ log = logging.getLogger(__name__)
 
 SCOPES = ("pages_show_list,pages_manage_metadata,pages_read_engagement,instagram_basic,"
           "instagram_manage_messages,business_management")
-MODES = {"off": "Выключен", "observe": "Только статистика", "bot": "Бот отвечает"}
+MODES = ("off", "observe", "bot")
 STATE_TTL = 1800
 
 
@@ -93,8 +94,10 @@ class FacebookConnect:
         return out
 
 
-def _page(title: str, body: str) -> str:
-    return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
+def _page(title: str, body: str, request: Request | None = None) -> HTMLResponse:
+    lang = lang_of(request) if request else "ru"
+    switch = switcher(request) if request else ""
+    html = f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(title)}</title>
 <style>
 :root{{--bg:#f6f5f2;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--accent:#0a66ff;--border:#ddd;--ok:#1a7f37;--warn:#b25000}}
@@ -108,7 +111,10 @@ select,input[type=text],textarea{{font:inherit;border:1px solid var(--border);ba
 textarea{{width:100%;min-height:420px;font:13px/1.45 ui-monospace,monospace}}
 .row{{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center}} .acc-name{{font-weight:600;font-size:16px}}
 .stats{{display:flex;gap:16px;flex-wrap:wrap;font-size:14px}} .stats b{{font-size:16px}}
-</style></head><body><main>{body}</main></body></html>"""
+.lang{{float:right;font-size:14px;margin-top:6px}} .lang a{{color:var(--accent)}}
+</style></head><body><main>{switch}{body}</main></body></html>"""
+    response = HTMLResponse(html)
+    return remember(request, response) if request else response
 
 
 def _stats(service: Service, acc: Account, days: int = 7) -> dict[str, Any]:
@@ -142,94 +148,96 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
 
     # ------------------------------------------------------------------ подключение
     @router.get("/connect", response_class=HTMLResponse)
-    async def connect(token: str = ""):
+    async def connect(request: Request, token: str = ""):
         check(token)
+        lg = lang_of(request)
         missing = [n for n, v in (("META_APP_ID", settings.meta_app_id), ("IG_APP_SECRET", settings.ig_app_secret),
-                                  ("PUBLIC_URL / домен Railway", settings.public_url)) if not v]
+                                  ("PUBLIC_URL", settings.public_url)) if not v]
         if missing:
-            return _page("Не хватает настроек", f"<h1>Не хватает настроек</h1><div class='card'>Добавьте в Railway → "
-                         f"Variables: {esc(', '.join(missing))}.</div>")
+            return _page(t(lg, "missing_title"), f"<h1>{t(lg, 'missing_title')}</h1><div class='card'>"
+                         f"{t(lg, 'missing_body', names=esc(', '.join(missing)))}</div>", request)
         state = secrets.token_urlsafe(24)
         db.kv_set(f"connect_state:{state}", str(time.time() + STATE_TTL))
-        return _page("Подключить страницы", f"""<h1>Подключить страницы студий</h1>
-<div class="card"><p>Войдите <b>своим</b> Facebook — тем, который администратор страниц студий. В окне Meta отметьте
-страницы, к которым привязаны Instagram студий. Новые аккаунты включатся в режиме «Только статистика».</p>
+        db.kv_set(f"connect_lang:{state}", lg)
+        return _page(t(lg, "connect_title"), f"""<h1>{t(lg, 'connect_title')}</h1>
+<div class="card"><p>{t(lg, 'connect_body')}</p>
 <p><a class="btn" href="{esc(fb.login_url(state))}">Continue with Facebook</a></p>
-<p class="muted">В настройках Meta (Facebook Login for Business → Settings → Valid OAuth Redirect URIs) должен быть
-адрес <code>{esc(fb.redirect_uri())}</code>.</p></div>
-<p><a href="/admin/accounts?token={quote(token)}">← к списку аккаунтов</a></p>""")
+<p class="muted">{t(lg, 'connect_redirect')} <code>{esc(fb.redirect_uri())}</code>.</p></div>
+<p><a href="/admin/accounts?token={quote(token)}">{t(lg, 'back_to_accounts')}</a></p>""", request)
 
     @router.get("/connect/callback", response_class=HTMLResponse)
     async def callback(request: Request):
         q = request.query_params
         state = q.get("state", "")
         expires = db.kv_get(f"connect_state:{state}") if state else None
+        lg = (db.kv_get(f"connect_lang:{state}") if state else None) or lang_of(request)
         if not expires or float(expires) < time.time():
-            return _page("Ссылка устарела", "<h1>Ссылка устарела</h1><div class='card'>Откройте /connect заново.</div>")
-        db.execute("DELETE FROM kv WHERE key = ?", (f"connect_state:{state}",))
+            return _page(t(lg, "expired_title"), f"<h1>{t(lg, 'expired_title')}</h1><div class='card'>{t(lg, 'expired_body')}</div>")
+        db.execute("DELETE FROM kv WHERE key IN (?, ?)", (f"connect_state:{state}", f"connect_lang:{state}"))
         if q.get("error"):
-            return _page("Отменено", "<h1>Подключение отменено</h1><div class='card'>Окно Meta закрыто без разрешений.</div>")
+            return _page(t(lg, "cancelled_title"), f"<h1>{t(lg, 'cancelled_title')}</h1><div class='card'>{t(lg, 'cancelled_body')}</div>")
         try:
             user_token = await fb.user_token(q.get("code", ""))
             pages = await fb.pages(user_token)
         except Exception as e:
             log.exception("connect failed")
             await service.alert(f"Подключение страниц не удалось: {esc(e)}")
-            return _page("Ошибка", f"<h1>Не получилось</h1><div class='card warn'>{esc(e)}</div>")
+            return _page(t(lg, "error_title"), f"<h1>{t(lg, 'error_title')}</h1><div class='card warn'>{esc(e)}</div>")
         lines = []
         for p in pages:
             ig = p.get("instagram_business_account") or {}
             if not ig.get("id"):
-                lines.append(f"<li class='muted'>{esc(p.get('name'))}: к странице не привязан Instagram, пропущена</li>")
+                lines.append(f"<li class='muted'>{esc(p.get('name'))}: {t(lg, 'no_ig')}</li>")
                 continue
             acc, created = db.upsert_account(str(p["id"]), p.get("name", ""), str(ig["id"]), ig.get("username", ""),
                                              p.get("access_token", ""))
             ok = await service.subscribe_account(acc) if acc.mode != "off" else True
-            state_txt = "подключена" if created else "обновлена"
-            sub = "" if ok else " <span class='warn'>(подписка на сообщения не удалась, см. алерт)</span>"
-            lines.append(f"<li><b>{esc(acc.label)}</b> — {esc(p.get('name'))}: {state_txt}, режим "
-                         f"«{MODES.get(acc.mode, acc.mode)}»{sub}</li>")
+            state_txt = t(lg, "connected") if created else t(lg, "updated")
+            sub = "" if ok else f" <span class='warn'>{t(lg, 'sub_failed')}</span>"
+            lines.append(f"<li><b>{esc(acc.label)}</b> — {esc(p.get('name'))}: {state_txt}, {t(lg, 'mode_is')} "
+                         f"«{t(lg, 'mode_' + acc.mode)}»{sub}</li>")
         await service.alert(f"🔗 Подключение страниц: обработано {len(pages)}.")
-        return _page("Готово", f"""<h1>Страницы подключены</h1><div class="card"><ul>{''.join(lines) or '<li>Страниц не выбрано</li>'}</ul>
-<p class="muted">Откройте панель аккаунтов, чтобы включить бота, задать Telegram-группу и базу знаний.</p></div>""")
+        return _page(t(lg, "done_title"), f"""<h1>{t(lg, 'done_title')}</h1><div class="card"><ul>{''.join(lines) or f"<li>{t(lg, 'no_pages')}</li>"}</ul>
+<p class="muted">{t(lg, 'done_hint')}</p></div>""")
 
     # ------------------------------------------------------------------ панель
     @router.get("/admin/accounts", response_class=HTMLResponse)
-    async def accounts(token: str = ""):
+    async def accounts(request: Request, token: str = ""):
         check(token)
-        t = quote(token)
+        lg = lang_of(request)
+        tk = quote(token)
         cards = []
         for acc in db.list_accounts():
             st = _stats(service, acc)
-            options = "".join(f"<option value='{k}'{' selected' if acc.mode == k else ''}>{v}</option>"
-                              for k, v in MODES.items())
+            options = "".join(f"<option value='{k}'{' selected' if acc.mode == k else ''}>{t(lg, 'mode_' + k)}</option>"
+                              for k in MODES)
             if acc.knowledge_base:
-                kb_state = "<span class='ok'>заполнена</span>"
+                kb_state = f"<span class='ok'>{t(lg, 'kb_filled')}</span>"
             elif acc.id == 1:
-                kb_state = "из файла knowledge_base.md"
+                kb_state = t(lg, "kb_file")
             else:
-                kb_state = "<span class='warn'>пустая</span>"
+                kb_state = f"<span class='warn'>{t(lg, 'kb_empty')}</span>"
             warn = ""
             if acc.mode == "bot" and not acc.knowledge_base and acc.id != 1:
-                warn = "<p class='warn'>Бот включён без базы знаний: он будет передавать все вопросы мастеру.</p>"
+                warn = f"<p class='warn'>{t(lg, 'kb_warn')}</p>"
             group = acc.telegram_chat_id or ""
+            label = acc.label if (acc.ig_username or acc.page_name) else t(lg, "account_n", n=acc.id)
             cards.append(f"""<div class="card">
-<div class="row"><span class="acc-name">{esc(acc.label)}</span><span class="muted">{esc(acc.page_name or '')} · #{acc.id}</span></div>
-<div class="stats muted" style="margin:8px 0">7 дней: <span>диалогов <b>{st['dialogs']}</b></span>
-<span>сообщений клиентов <b>{st['client']}</b></span><span>ответов человека <b>{st['human']}</b></span>
-<span>ответов бота <b>{st['bot']}</b></span><span>без ответа &gt;24 ч <b class="{'warn' if st['unanswered'] else ''}">{st['unanswered']}</b></span></div>
-<form method="post" action="/admin/accounts/{acc.id}?token={t}" class="row">
-<label>Режим <select name="mode">{options}</select></label>
-<label>Telegram-группа (ID) <input type="text" name="telegram_chat_id" value="{esc(group)}" placeholder="общая группа" size="16"></label>
-<label>Название студии <input type="text" name="studio_name" value="{esc(acc.studio_name or '')}" size="18"></label>
-<button type="submit">Сохранить</button>
-<span>База знаний: {kb_state} · <a href="/admin/accounts/{acc.id}/kb?token={t}">редактировать</a></span>
+<div class="row"><span class="acc-name">{esc(label)}</span><span class="muted">{esc(acc.page_name or '')} · #{acc.id}</span></div>
+<div class="stats muted" style="margin:8px 0">{t(lg, 'days7')} <span>{t(lg, 'st_dialogs')} <b>{st['dialogs']}</b></span>
+<span>{t(lg, 'st_client')} <b>{st['client']}</b></span><span>{t(lg, 'st_human')} <b>{st['human']}</b></span>
+<span>{t(lg, 'st_bot')} <b>{st['bot']}</b></span><span>{t(lg, 'st_unanswered')} <b class="{'warn' if st['unanswered'] else ''}">{st['unanswered']}</b></span></div>
+<form method="post" action="/admin/accounts/{acc.id}?token={tk}" class="row">
+<label>{t(lg, 'mode')} <select name="mode">{options}</select></label>
+<label>{t(lg, 'tg_group')} <input type="text" name="telegram_chat_id" value="{esc(group)}" placeholder="{t(lg, 'tg_placeholder')}" size="16"></label>
+<label>{t(lg, 'studio_name')} <input type="text" name="studio_name" value="{esc(acc.studio_name or '')}" size="18"></label>
+<button type="submit">{t(lg, 'save')}</button>
+<span>{t(lg, 'kb')}: {kb_state} · <a href="/admin/accounts/{acc.id}/kb?token={tk}">{t(lg, 'edit')}</a></span>
 </form>{warn}</div>""")
-        body = (f"<h1>Аккаунты</h1><p><a class='btn' href='/connect?token={t}'>+ Подключить страницы</a> "
-                f"<a href='/admin/analysis?token={t}'>Анализ переписки</a></p>"
-                "<p class='muted'>ID Telegram-группы студии: добавьте бота в группу и напишите там /chatid.</p>"
-                + "".join(cards))
-        return _page("Аккаунты", body)
+        body = (f"<h1>{t(lg, 'accounts')}</h1><p><a class='btn' href='/connect?token={tk}'>{t(lg, 'connect_pages_btn')}</a> "
+                f"<a href='/admin/analysis?token={tk}'>{t(lg, 'analysis_link')}</a></p>"
+                f"<p class='muted'>{t(lg, 'chatid_hint')}</p>" + "".join(cards))
+        return _page(t(lg, "accounts"), body, request)
 
     @router.post("/admin/accounts/{account_id}")
     async def save_account(account_id: int, request: Request, token: str = ""):
@@ -243,7 +251,7 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
             raise HTTPException(status_code=400, detail="bad mode")
         chat = f.get("telegram_chat_id", "").strip() or None
         if chat and not chat.lstrip("-").isdigit():
-            raise HTTPException(status_code=400, detail="Telegram ID — это число вида -100…")
+            raise HTTPException(status_code=400, detail=t(lang_of(request), "bad_chat"))
         db.update_account(account_id, mode=mode, telegram_chat_id=chat,
                           studio_name=f.get("studio_name", "").strip() or None)
         if mode != "off" and acc.mode == "off" and acc.page_token:
@@ -251,19 +259,19 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
         return RedirectResponse(f"/admin/accounts?token={quote(token)}", status_code=303)
 
     @router.get("/admin/accounts/{account_id}/kb", response_class=HTMLResponse)
-    async def kb_page(account_id: int, token: str = ""):
+    async def kb_page(account_id: int, request: Request, token: str = ""):
         check(token)
+        lg = lang_of(request)
         acc = db.get_account(account_id)
         if not acc:
             raise HTTPException(status_code=404)
         current = acc.knowledge_base or ""
-        hint = ("Пусто: используется файл knowledge/knowledge_base.md из репозитория." if account_id == 1 and not current
-                else "Цены, условия, стили, FAQ, примеры ответов мастера. Бот называет только то, что здесь написано.")
-        return _page("База знаний", f"""<h1>База знаний: {esc(acc.label)}</h1>
+        hint = t(lg, "kb_hint_file") if account_id == 1 and not current else t(lg, "kb_hint")
+        return _page(t(lg, "kb"), f"""<h1>{esc(t(lg, 'kb_title', label=acc.label))}</h1>
 <form method="post" action="/admin/accounts/{acc.id}/kb?token={quote(token)}" class="card">
-<p class="muted">{esc(hint)} Новая версия начинает работать сразу.</p>
+<p class="muted">{esc(hint)} {t(lg, 'kb_live')}</p>
 <textarea name="knowledge_base">{esc(current)}</textarea>
-<p><button type="submit">Сохранить</button> <a href="/admin/accounts?token={quote(token)}">отмена</a></p></form>""")
+<p><button type="submit">{t(lg, 'save')}</button> <a href="/admin/accounts?token={quote(token)}">{t(lg, 'cancel')}</a></p></form>""", request)
 
     @router.post("/admin/accounts/{account_id}/kb")
     async def kb_save(account_id: int, request: Request, token: str = ""):

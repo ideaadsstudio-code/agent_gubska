@@ -53,7 +53,7 @@ def make(env, settings, monkeypatch):
 
 def start_state(c) -> str:
     page = c.get("/connect", params={"token": "adm"}).text
-    href = page.split('href="')[1].split('"')[0].replace("&amp;", "&")
+    href = page.split('href="https://www.facebook.com')[1].split('"')[0].replace("&amp;", "&")
     q = parse_qs(urlparse(href).query)
     assert q["client_id"] == ["1204090178622340"] and q["redirect_uri"] == ["https://bot.example/connect/callback"]
     assert "instagram_manage_messages" in q["scope"][0]
@@ -122,3 +122,20 @@ def test_stats_unanswered(env, settings, monkeypatch):
     with TestClient(app) as c:
         page = c.get("/admin/accounts", params={"token": "adm"}).text
     assert "диалогов <b>2</b>" in page and 'без ответа &gt;24 ч <b class="warn">1</b>' in page
+
+
+def test_language_switch(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        ru = c.get("/admin/accounts", params={"token": "adm"}).text
+        assert "Аккаунты" in ru
+        en = c.get("/admin/accounts", params={"token": "adm", "lang": "en"})
+        assert "Accounts" in en.text and "Connect Pages" in en.text and "Аккаунты" not in en.text
+        assert 'lang="en"' in en.text
+        # Язык запоминается в cookie.
+        again = c.get("/admin/accounts", params={"token": "adm"}).text
+        assert "Connect Pages" in again
+        connect = c.get("/connect", params={"token": "adm"}).text
+        assert "Sign in with" in connect and "Continue with Facebook" in connect
+        back = c.get("/admin/accounts", params={"token": "adm", "lang": "ru"}).text
+        assert "Подключить страницы" in back
