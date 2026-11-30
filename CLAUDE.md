@@ -60,7 +60,7 @@ ANTHROPIC_API_KEY, IG_APP_SECRET (App secret приложения ideaads), IG_A
 Не секретные настройки: DB_PATH=/data/agent.db (обязательно с «/» в начале, иначе база стирается при деплое), BOT_LAUNCH_DATE=2026-11-26, IG_API_MODE=facebook, META_APP_ID=1204090178622340, FB_LOGIN_CONFIG_ID, CLAUDE_MODEL, ANALYSIS_MODEL=claude-sonnet-5-5, APPROVAL_MODE.
 
 ## Открытые вопросы
-- Хостинг: Railway (тариф Hobby, диск /data), инструкция в docs/DEPLOY.md.
+- Хостинг: Railway (тариф Hobby, диск /data), инструкция в docs/DEPLOY.md. Домен сервиса: https://app.ideaads.com (PUBLIC_URL), переезд с agentgubska-production.up.railway.app — docs/DEPLOY.md, раздел 7.
 - База знаний Губской заполнена по анкете (28.11.2026, knowledge/knowledge_base.md). Пусто: часы работы, уход, подготовка, перенос и возврат депозита, большая часть FAQ. Уточнить: минимальный размер 10 см против строки цен «5–10 см».
 - Правила расписания: длительность сеансов, рабочие дни.
 - Автовозврат бота после молчания менеджера: только по кнопке или через 24 ч (не решено).
