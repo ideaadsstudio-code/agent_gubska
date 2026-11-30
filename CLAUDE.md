@@ -46,7 +46,7 @@ Instagram webhook → сервер (проверка подписи, защит�
 
 ## Meta: важно
 Чтобы приходили webhook-уведомления, приложение должно быть в режиме Live. Live включился без верификации бизнеса.
-ПОДТВЕРЖДЕНО 30.11.2026: при Standard Access бот работает только с людьми, у которых есть роль в приложении (тестировщики). Отправка обычному клиенту даёт HTTP 403 (#200) «App does not have Advanced Access to instagram_manage_messages permission, and recipient user does not have role on app». Нужен App Review (Advanced Access к instagram_manage_messages, instagram_basic, pages_manage_metadata, pages_show_list) Бизнес Ideaadsstudio верифицирован (30.11.2026). Пакет заявки: Google Doc «App Review Meta — пакет заявки (ideaads, Instagram-бот)». Публичные страницы /privacy и /data-deletion отдаёт наш сервер.
+ПОДТВЕРЖДЕНО 30.11.2026: при Standard Access бот работает только с людьми, у которых есть роль в приложении (тестировщики). Отправка обычному клиенту даёт HTTP 403 (#200) «App does not have Advanced Access to instagram_manage_messages permission, and recipient user does not have role on app». Нужен App Review (Advanced Access к instagram_manage_messages, instagram_basic, pages_manage_metadata, pages_show_list) Бизнес Ideaadsstudio верифицирован (30.11.2026). Страницы студий принадлежат бизнес-портфолио самих мастеров → путь Tech Provider + App Review. Пакет заявки: Google Doc «App Review Meta v2 — Tech Provider, несколько студий (ideaads)» (первая версия устарела). Для видео нужна страница подключения студии /connect через Facebook Login for Business (ещё не сделана). Публичные страницы /privacy и /data-deletion отдаёт наш сервер.
 
 ## Секреты
 Только в переменных окружения хостинга, никогда в коде и не в чате:
