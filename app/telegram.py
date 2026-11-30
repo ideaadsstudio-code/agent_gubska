@@ -8,6 +8,8 @@ from typing import Any
 
 import httpx2 as httpx
 
+from .tg_i18n import tr
+
 log = logging.getLogger(__name__)
 
 
@@ -20,15 +22,16 @@ def kb(*rows: list[tuple[str, str]]) -> dict[str, Any]:
 
 
 def conversation_buttons(conversation_id: int, with_confirm: bool = False) -> dict[str, Any]:
-    row = [("Беру диалог", f"take:{conversation_id}"), ("Вернуть боту", f"return:{conversation_id}")]
+    row = [(tr("Беру диалог"), f"take:{conversation_id}"), (tr("Вернуть боту"), f"return:{conversation_id}")]
     rows = [row]
     if with_confirm:
-        rows.append([("Подтвердить запись", f"confirm:{conversation_id}")])
+        rows.append([(tr("Подтвердить запись"), f"confirm:{conversation_id}")])
     return kb(*rows)
 
 
 def draft_buttons(draft_id: int) -> dict[str, Any]:
-    return kb([("Отправить", f"send:{draft_id}"), ("Исправить", f"edit:{draft_id}"), ("Забрать диалог", f"grab:{draft_id}")])
+    return kb([(tr("Отправить"), f"send:{draft_id}"), (tr("Исправить"), f"edit:{draft_id}"),
+               (tr("Забрать диалог"), f"grab:{draft_id}")])
 
 
 class TelegramClient:

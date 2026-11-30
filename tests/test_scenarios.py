@@ -560,3 +560,18 @@ async def test_bot_command_finds_forgotten_dialog_via_instagram(env, settings):
     await env.service.handle_telegram({"message": {"chat": {"id": -100}, "text": "/bot @pochemy.n.e.t"}})
     assert env.conv().scope == "tattoo" and env.conv().status == "bot"
     assert any("отдан боту" in t for t in env.tg.texts())
+
+
+async def test_telegram_english_cards(env):
+    from app import tg_i18n
+
+    env.settings.approval_mode = True
+    tg_i18n.LANG = "en"
+    try:
+        env.claude.queue(msg(text("Hello! Prices start at £100.")))
+        await env.client_says("Hi, how much?")
+        card = env.tg.texts()[-1]
+        assert "Draft reply" in card and "Assistant suggests" in card
+        assert [b["text"] for row in env.tg.sent[-1]["markup"]["inline_keyboard"] for b in row] == ["Send", "Edit", "Take over"]
+    finally:
+        tg_i18n.LANG = "ru"

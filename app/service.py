@@ -19,11 +19,13 @@ from .config import Settings
 from .db import Account, Conversation, Database
 from .images import ImageStore
 from .instagram import IncomingEvent, InstagramClient, parse_webhook, split_text
+from . import tg_i18n
 from .telegram import TelegramClient, conversation_buttons, draft_buttons, esc
+from .tg_i18n import tr
 
 log = logging.getLogger(__name__)
 
-URGENCY_LABEL = {"high": "🔴 СРОЧНО", "normal": "🟡 обычная", "low": "⚪ не срочно"}
+URGENCY_LABEL = {"high": "🔴 СРОЧНО", "normal": "🟡 обычная", "low": "⚪ не срочно"}  # переводятся через tr()
 FAILURE_PLACEHOLDER = "(No reply was generated because of a technical error. The conversation was handed to the manager.)"
 DELETED_PLACEHOLDER = "[message deleted by the client]"
 IMAGE_REMOVED_PLACEHOLDER = "[image removed]"
@@ -57,6 +59,7 @@ class Service:
         self.db = db
         self.agent = agent
         self._ig_default = ig
+        tg_i18n.LANG = settings.telegram_lang
         self._tg_default = tg  # общая группа: аккаунт 1 без своей группы, сводки и технические алерты
         self.ig_factory = ig_factory
         self.tg_factory = tg_factory
@@ -218,9 +221,9 @@ class Service:
         if not conv:
             return
         await self._tg_send(
-            f"🔕 Сообщение от {self._who(conv)}: бот не отвечает ({esc(reason)}). Ответьте в Instagram сами "
-            "или отдайте диалог боту.",
-            {"inline_keyboard": [[{"text": "Отдать боту", "callback_data": f"assign:{conversation_id}"}]]},
+            tr("🔕 Сообщение от {who}: бот не отвечает ({reason}). Ответьте в Instagram сами или отдайте диалог боту.",
+               who=self._who(conv), reason=esc(tr(reason))),
+            {"inline_keyboard": [[{"text": tr("Отдать боту"), "callback_data": f"assign:{conversation_id}"}]]},
         )
 
     def _leave_to_artist(self, conversation_id: int, scope: str) -> None:
@@ -371,7 +374,7 @@ class Service:
         if conv.status != "manager":
             self.db.update_conversation(conv.id, status="manager")
             await self._tg_send(
-                f"✋ Менеджер ответил клиенту {self._who(conv)} в Instagram. Бот на паузе в этом диалоге.",
+                tr("✋ Менеджер ответил клиенту {who} в Instagram. Бот на паузе в этом диалоге.", who=self._who(conv)),
                 conversation_buttons(conv.id),
             )
 
@@ -567,7 +570,7 @@ class Service:
         for r in rows:
             self.db.add_note(conv.id, f"The client wrote: «{self._row_text(r)}» and asked for a human, so the chat was handed to the manager.")
         self.db.mark_processed([r["id"] for r in rows])
-        await self.escalate(conv.id, "Клиент попросил живого человека", "normal")
+        await self.escalate(conv.id, tr("Клиент попросил живого человека"), "normal")
         await self.send_to_client(conv.id, self._with_disclosure(conv, language.pick(language.HANDOFF_ACK, lang), lang))
 
     async def _on_agent_failure(self, conv, user_content, ids, lang, error: AgentError, already_escalated: bool) -> None:
@@ -608,9 +611,9 @@ class Service:
         day = _utc(self.clock()).strftime("%Y-%m-%d")
         self.db.kv_set(f"escalations:{day}", str(int(self.db.kv_get(f"escalations:{day}", "0") or 0) + 1))
         text = (
-            f"🔔 <b>Нужен менеджер</b> ({URGENCY_LABEL.get(urgency, urgency)})\n"
-            f"Клиент: {self._who(conv)}, диалог #{conv.id}\n"
-            f"Причина: {esc(reason)}\n\n{self._transcript(conversation_id)}"
+            tr("🔔 <b>Нужен менеджер</b> ({urgency})", urgency=tr(URGENCY_LABEL.get(urgency, urgency))) + "\n"
+            + tr("Клиент: {who}, диалог #{id}", who=self._who(conv), id=conv.id) + "\n"
+            + tr("Причина: {reason}", reason=esc(reason)) + f"\n\n{self._transcript(conversation_id)}"
         )
         await self._tg_send(text, conversation_buttons(conversation_id))
 
@@ -629,9 +632,10 @@ class Service:
             ("Идея", "idea"), ("Размер", "size"), ("Место", "placement"), ("Стиль", "style"),
             ("Референсы", "references"), ("Даты", "preferred_dates"), ("Имя", "client_name"), ("Заметки", "notes"),
         ]
-        body = "\n".join(f"<b>{label}:</b> {esc(data.get(key, 'unknown'))}" for label, key in fields)
-        links = "\n".join(f'<a href="{esc(u)}">референс {i + 1}</a>' for i, u in enumerate(refs[-10:]))
-        text = f"📝 <b>Заявка на запись</b>\nКлиент: {self._who(conv)}, диалог #{conv.id}\n\n{body}"
+        body = "\n".join(f"<b>{tr(label)}:</b> {esc(data.get(key, 'unknown'))}" for label, key in fields)
+        links = "\n".join(f'<a href="{esc(u)}">{tr("референс {n}", n=i + 1)}</a>' for i, u in enumerate(refs[-10:]))
+        text = (tr("📝 <b>Заявка на запись</b>") + "\n" + tr("Клиент: {who}, диалог #{id}", who=self._who(conv), id=conv.id)
+                + f"\n\n{body}")
         if links:
             text += f"\n\n{links}"
         await self._tg_send(text, conversation_buttons(conversation_id, with_confirm=True))
@@ -647,8 +651,8 @@ class Service:
             )
             draft_id = int(cur.lastrowid)
             card = (
-                f"📨 <b>Черновик ответа</b> для {self._who(conv)}, диалог #{conversation_id}\n\n"
-                f"{self._transcript(conversation_id, 4)}\n\n<b>Бот предлагает:</b>\n{esc(text)}"
+                tr("📨 <b>Черновик ответа</b> для {who}, диалог #{id}", who=self._who(conv), id=conversation_id)
+                + f"\n\n{self._transcript(conversation_id, 4)}\n\n" + tr("<b>Бот предлагает:</b>") + f"\n{esc(text)}"
             )
             msg_id = await self._tg_send(card, draft_buttons(draft_id))
             self.db.execute("UPDATE drafts SET tg_message_id = ? WHERE id = ?", (msg_id, draft_id))
@@ -731,7 +735,7 @@ class Service:
         if not self._from_our_chat(message.get("chat")):
             return
         user = cq.get("from") or {}
-        who = esc(user.get("username") or user.get("first_name") or "менеджер")
+        who = esc(user.get("username") or user.get("first_name") or tr("менеджер"))
         action, _, raw_id = (cq.get("data") or "").partition(":")
         if not raw_id.isdigit():
             return
@@ -742,7 +746,7 @@ class Service:
         token = _current_account.set(chat_acc if foreign else (obj_acc or chat_acc or 1))
         try:
             if foreign:
-                answer = "Это диалог другой студии"
+                answer = tr("Это диалог другой студии")
             else:
                 answer = await self._run_action(action, obj_id, who)
             await self._safe(self.tg.answer_callback(cq.get("id", ""), answer))
@@ -760,38 +764,39 @@ class Service:
         if action == "assign":
             conv = self.db.get_conversation(obj_id)
             if not conv:
-                return "Диалог не найден"
+                return tr("Диалог не найден")
             self.db.update_conversation(conv.id, scope="tattoo", status="bot", needs_disclosure=True)
-            await self._tg_send(f"🤖 {who} отдал боту диалог с {self._who(conv)}")
+            await self._tg_send(tr("🤖 {who} отдал боту диалог с {client}", who=who, client=self._who(conv)))
             self._schedule(conv.id)  # если сообщения клиента ещё не разобраны, бот ответит на них сразу
-            return "Диалог отдан боту"
+            return tr("Диалог отдан боту")
         if action in {"take", "return", "confirm"}:
             conv = self.db.get_conversation(obj_id)
             if not conv:
-                return "Диалог не найден"
+                return tr("Диалог не найден")
             if action == "take":
                 self.db.update_conversation(conv.id, status="manager")
-                await self._tg_send(f"🙋 {who} взял диалог с {self._who(conv)}")
-                return "Диалог ваш, бот молчит"
+                await self._tg_send(tr("🙋 {who} взял диалог с {client}", who=who, client=self._who(conv)))
+                return tr("Диалог ваш, бот молчит")
             if action == "return":
                 self.db.update_conversation(conv.id, status="bot", needs_disclosure=True)
                 self.db.add_note(conv.id, "The manager returned the conversation to you. Continue helping the client.")
-                await self._tg_send(f"🤖 {who} вернул боту диалог с {self._who(conv)}")
-                return "Бот снова отвечает (на следующее сообщение клиента)"
+                await self._tg_send(tr("🤖 {who} вернул боту диалог с {client}", who=who, client=self._who(conv)))
+                return tr("Бот снова отвечает (на следующее сообщение клиента)")
             booking = self.db.one(
                 "SELECT id FROM bookings WHERE conversation_id = ? ORDER BY id DESC LIMIT 1", (conv.id,)
             )
             if not booking:
-                return "Заявки нет"
+                return tr("Заявки нет")
             self.db.execute("UPDATE bookings SET status = 'confirmed' WHERE id = ?", (booking["id"],))
-            await self._tg_send(f"✅ {who} подтвердил запись {self._who(conv)}. Календарь подключим на этапе 7.")
-            return "Запись подтверждена"
+            await self._tg_send(tr("✅ {who} подтвердил запись {client}. Календарь подключим на этапе 7.",
+                                   who=who, client=self._who(conv)))
+            return tr("Запись подтверждена")
 
         draft = self.db.one("SELECT * FROM drafts WHERE id = ?", (obj_id,))
         if not draft:
-            return "Черновик не найден"
+            return tr("Черновик не найден")
         if draft["status"] != "pending":
-            return f"Черновик уже обработан ({draft['status']})"
+            return tr("Черновик уже обработан ({status})", status=draft["status"])
         cid = draft["conversation_id"]
         if action == "send":
             ok = await self.send_to_client(cid, draft["text"])
@@ -799,22 +804,22 @@ class Service:
             if not ok:
                 self.db.add_note(cid, "Your previous reply could not be delivered to the client.")
             await self._safe(self.tg.edit_markup(draft["tg_message_id"], None))
-            return "Отправлено" if ok else "Не отправлено, см. алерт"
+            return tr("Отправлено") if ok else tr("Не отправлено, см. алерт")
         if action == "edit":
             prompt_id = await self._tg_send(
-                f"✏️ Ответьте на это сообщение исправленным текстом для черновика #{obj_id}", force_reply=True
+                tr("✏️ Ответьте на это сообщение исправленным текстом для черновика #{id}", id=obj_id), force_reply=True
             )
             self.db.execute(
                 "INSERT OR REPLACE INTO tg_pending_edits(tg_prompt_message_id, draft_id) VALUES (?, ?)", (prompt_id, obj_id)
             )
-            return "Жду исправленный текст"
+            return tr("Жду исправленный текст")
         if action == "grab":
             self.db.execute("UPDATE drafts SET status = 'discarded' WHERE id = ?", (obj_id,))
             self.db.update_conversation(cid, status="manager")
             self.db.add_note(cid, "Your previous reply was NOT sent: the manager took over the conversation.")
             await self._safe(self.tg.edit_markup(draft["tg_message_id"], None))
-            return "Диалог ваш, черновик не отправлен"
-        return "Неизвестное действие"
+            return tr("Диалог ваш, черновик не отправлен")
+        return tr("Неизвестное действие")
 
     async def _on_tg_message(self, message: dict[str, Any]) -> None:
         if not self._from_our_chat(message.get("chat")):
@@ -851,7 +856,7 @@ class Service:
         draft = self.db.one("SELECT * FROM drafts WHERE id = ?", (pending["draft_id"],))
         self.db.execute("DELETE FROM tg_pending_edits WHERE tg_prompt_message_id = ?", (reply_to.get("message_id"),))
         if not draft or draft["status"] != "pending":
-            await self._tg_send("Этот черновик уже неактуален, исправление не отправлено.")
+            await self._tg_send(tr("Этот черновик уже неактуален, исправление не отправлено."))
             return
         cid = draft["conversation_id"]
         ok = await self.send_to_client(cid, text, author="human")
@@ -861,7 +866,7 @@ class Service:
             if self.learner:
                 self.learner.record(cid, "edited", text, draft["text"])
         await self._safe(self.tg.edit_markup(draft["tg_message_id"], None))
-        await self._tg_send("✅ Исправленный ответ отправлен" if ok else "❌ Не отправлено, см. алерт")
+        await self._tg_send(tr("✅ Исправленный ответ отправлен") if ok else tr("❌ Не отправлено, см. алерт"))
 
     async def _on_learning_command(self, command: str) -> None:
         """/learn — разобрать ответы менеджера сейчас; /rules — выученные правила; /unrule N — удалить правило."""

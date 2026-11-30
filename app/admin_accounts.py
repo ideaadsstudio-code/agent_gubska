@@ -26,6 +26,7 @@ from .db import Account
 from .i18n import brand, lang_of, remember, switcher, t
 from .service import Service
 from .telegram import esc
+from .tg_i18n import tr
 
 log = logging.getLogger(__name__)
 
@@ -197,7 +198,7 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
             sub = "" if ok else f" <span class='warn'>{t(lg, 'sub_failed')}</span>"
             lines.append(f"<li><b>{esc(acc.label)}</b> — {esc(p.get('name'))}: {state_txt}, {t(lg, 'mode_is')} "
                          f"«{t(lg, 'mode_' + acc.mode)}»{sub}</li>")
-        await service.alert(f"🔗 Подключение страниц: обработано {len(pages)}.")
+        await service.alert(tr("🔗 Подключение страниц: обработано {n}.", n=len(pages)))
         return _page(t(lg, "done_title"), f"""<h1>{t(lg, 'done_title')}</h1><div class="card"><ul>{''.join(lines) or f"<li>{t(lg, 'no_pages')}</li>"}</ul>
 <p class="muted">{t(lg, 'done_hint')}</p></div>""")
 
