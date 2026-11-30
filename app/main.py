@@ -178,9 +178,15 @@ its conversations with clients for up to {settings.retention_days} days, after w
 <p>Send the studio a Direct message on Instagram saying "delete my data"{contact}. We will delete your conversation,
 the images you sent and any booking request within 30 days and confirm it to you.
 If you delete a single message in Instagram, we delete our copy of it automatically.</p>
-<h2>If you are a studio</h2>
-<p>To disconnect your Page and delete all of your studio's data from {name}, email us or remove the app in your Facebook
-Business Settings (Integrations). We delete the studio's conversations, settings and access tokens within 30 days.</p>
+<h2>If you are a studio or connected a Page with Facebook</h2>
+<p>To stop {name}'s access right away, remove the app:</p>
+<ul>
+<li>in Facebook: Settings &amp; privacy → Settings → Apps and websites → {name} → Remove; or</li>
+<li>in Meta Business Suite: Settings → Integrations → Connected apps → {name} → Remove.</li>
+</ul>
+<p>Removing the app stops our access, but does not by itself delete the data we already store. To delete all of your
+studio's data from {name} (conversations, images, booking requests, settings and access tokens), email us from the
+studio's address or message us on Instagram. We delete it within 30 days and confirm it to you.</p>
 <h2>Contact</h2>
 {operator_block()}
 <p>See also our <a href="/privacy">Privacy Policy</a>.</p>
