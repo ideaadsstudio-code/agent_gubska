@@ -136,6 +136,19 @@ def create_app(settings: Settings | None = None, service: Service | None = None,
                    "line-height:1.55;color:#1d1d1f;background:#fff}"
                    "@media (prefers-color-scheme: dark){body{color:#f2f2f3;background:#121214}a{color:#7aa7ff}}")
 
+    @app.get("/", response_class=HTMLResponse)
+    async def home():
+        name = esc(settings.bot_name)
+        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{name}</title>
+<style>{legal_style}</style></head><body>
+<h1>{name}</h1>
+<p>{name} is an AI assistant service by Ideaadsstudio for tattoo studios. It helps studios answer Instagram Direct
+messages about their services and passes booking requests to the studio's staff. Studio staff review the assistant's
+replies and can take over any conversation.</p>
+<p><a href="/privacy">Privacy Policy</a> · <a href="/data-deletion">Data deletion</a></p>
+</body></html>"""
+
     @app.get("/data-deletion", response_class=HTMLResponse)
     async def data_deletion():
         name = esc(settings.bot_name)

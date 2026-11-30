@@ -201,6 +201,8 @@ def test_legal_pages_name_the_service(env):
     privacy = client.get("/privacy").text
     assert "IdeAAds Privacy Policy" in privacy and "Ideaadsstudio" in privacy
     assert "IdeAAds" in client.get("/data-deletion").text
+    home = client.get("/")
+    assert home.status_code == 200 and "/privacy" in home.text
 
 
 async def test_refresh_error_does_not_leak_token():
