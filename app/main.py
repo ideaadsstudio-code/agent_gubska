@@ -28,6 +28,8 @@ from .telegram import TelegramClient, esc
 
 log = logging.getLogger(__name__)
 
+POLICY_DATE = "30 November 2026"  # менять при каждой правке текста политики
+
 
 def build_service(settings: Settings) -> Service:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -169,32 +171,48 @@ and confirm it to you.</p>
     @app.get("/privacy", response_class=HTMLResponse)
     async def privacy():
         name = esc(settings.bot_name)
-        contact = f"<p>Contact: {esc(settings.privacy_contact)}</p>" if settings.privacy_contact else ""
+        operator = esc(settings.legal_name or "Ideaadsstudio")
+        address = f", {esc(settings.legal_address)}" if settings.legal_address else ""
+        email = esc(settings.privacy_contact) if settings.privacy_contact else ""
+        contact = f"<p>Contact: {email}</p>" if email else ""
+        write_to = f" or by email at {email}" if email else ""
         return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{name} — Privacy Policy</title>
 <style>{legal_style}</style></head><body>
 <h1>{name} Privacy Policy</h1>
-<p>{name} is an AI assistant service operated by Ideaadsstudio. Tattoo studios use it to answer messages sent to their
-Instagram accounts. This policy explains how messages to those studios are handled. Each studio is responsible for its
-clients' data; {name} processes it on the studio's behalf.</p>
+<p><i>Last updated: {POLICY_DATE}</i></p>
+<h2>Who we are</h2>
+<p>{name} is an AI assistant service operated by {operator}{address} ("we"). Tattoo studios use it to answer messages
+sent to their Instagram accounts. This policy explains how messages to those studios are handled.</p>
+<p>Each studio is the controller of its clients' data. We process that data on the studio's behalf and only on its
+instructions.</p>
 <h2>What we process</h2>
 <p>When you message a studio on Instagram, we receive your Instagram-scoped ID, username, and the content of your messages,
 including images you send. An AI assistant helps answer your questions, and a person from the studio can take over at any time.
 Write "human" to talk to a person.</p>
-<h2>Why</h2>
-<p>To answer your questions about the studio's services, prepare booking requests, and pass your request to the studio's staff.</p>
-<h2>Service providers</h2>
+<p>For studio staff who connect a studio's Facebook Page, we receive their Facebook user ID and the access granted
+to the Page and its linked Instagram account.</p>
+<h2>Why and on what basis</h2>
+<p>To answer your questions about the studio's services, prepare booking requests, and pass your request to the studio's
+staff. The studio relies on its legitimate interest in answering enquiries and on steps you ask it to take before a booking.</p>
+<h2>Service providers and transfers</h2>
 <p>Messages are processed by Meta (Instagram), Anthropic (AI model provider), Railway (hosting) and Telegram (internal
-notifications to the studio's staff). We do not use your messages to train AI models.</p>
+notifications to the studio's staff). Some of them process data outside the UK and the EU, under their standard
+contractual safeguards. We do not use your messages to train AI models, and we do not sell your data or use it for advertising.</p>
 <h2>Retention and deletion</h2>
 <p>Conversations are kept for up to {settings.retention_days} days and then deleted. If you delete a message in Instagram,
-we delete it from our records. You can ask the studio to delete your data at any time by messaging it.
-See <a href="/data-deletion">how to delete your data</a>.</p>
+we delete it from our records. When a studio disconnects, its data is deleted. See <a href="/data-deletion">how to delete your data</a>.</p>
+<h2>Your rights</h2>
+<p>You can ask for access to, correction or deletion of your data, or object to its processing, by messaging the studio
+on Instagram{write_to}. If you are in the UK or the EU, you can also complain to your data protection authority
+(in the UK, the Information Commissioner's Office).</p>
 <h2>Personal conversations</h2>
 <p>The assistant answers only conversations about tattoo services. Other conversations with the artist are not answered
 by the assistant, and their content is not stored. The first messages of a new conversation are checked automatically to decide this.</p>
 <h2>Payments</h2>
 <p>We never ask for card numbers or identity documents in chat.</p>
+<h2>Changes</h2>
+<p>We will post any changes to this policy on this page and update the date above.</p>
 {contact}
 </body></html>"""
 

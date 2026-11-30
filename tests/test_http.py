@@ -199,7 +199,9 @@ async def test_telegram_profile_changes_only_what_differs():
 def test_legal_pages_name_the_service(env):
     client = make_client(env)
     privacy = client.get("/privacy").text
-    assert "IdeAAds Privacy Policy" in privacy and "Ideaadsstudio" in privacy
+    assert "IdeAAds Privacy Policy" in privacy and "Ideaadsstudio" in privacy and "Last updated" in privacy
+    env.settings.legal_name, env.settings.legal_address = "Example Ltd", "London, UK"
+    assert "operated by Example Ltd, London, UK" in client.get("/privacy").text
     assert "IdeAAds" in client.get("/data-deletion").text
     home = client.get("/")
     assert home.status_code == 200 and "/privacy" in home.text

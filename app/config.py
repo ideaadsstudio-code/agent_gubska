@@ -89,6 +89,8 @@ class Settings:
     knowledge_base_path: str = str(BASE_DIR / "knowledge" / "knowledge_base.md")
     studio_name: str = "the studio"
     telegram_lang: str = "ru"  # ru | en: карточки и кнопки в Telegram (en — для видео App Review)
+    legal_name: str = ""  # юрлицо, как в верификации бизнеса Meta (политика конфиденциальности)
+    legal_address: str = ""  # страна / юридический адрес
     bot_name: str = "IdeAAds"  # название сервиса: админка, Telegram, политика конфиденциальности (не для клиентов студий)
     public_url: str = ""  # https://<домен>; на Railway берётся из RAILWAY_PUBLIC_DOMAIN
     playground_token: str = ""  # пароль тестового чата /playground; пусто: страница выключена
@@ -132,6 +134,8 @@ class Settings:
         s.db_path = os.getenv("DB_PATH", s.db_path)
         s.studio_name = os.getenv("STUDIO_NAME", s.studio_name)
         s.bot_name = os.getenv("BOT_NAME", s.bot_name)
+        s.legal_name = os.getenv("LEGAL_NAME", "").strip()
+        s.legal_address = os.getenv("LEGAL_ADDRESS", "").strip()
         s.telegram_lang = "en" if os.getenv("TELEGRAM_LANG", "ru").strip().lower() == "en" else "ru"
         s.privacy_contact = os.getenv("PRIVACY_CONTACT", "")
         s.public_url = os.getenv("PUBLIC_URL", "")
