@@ -69,8 +69,8 @@ ngrok http 8000 --url=https://<ваш-домен>.ngrok-free.app
    Вместе с `DB_PATH=/data/agent.db` это обязательно: иначе база стирается при каждом деплое.
    Если что-то не так, сервер при старте пришлёт в Telegram предупреждение.
 4. **Публичный адрес:** Settings → Networking → **Generate Domain**. Получится `https://<имя>.up.railway.app`.
-   Сервер сам узнаёт его из `RAILWAY_PUBLIC_DOMAIN`. Рабочий адрес сервиса — свой домен `https://app.ideaads.com`
-   (см. раздел 7); тогда в Variables обязательно `PUBLIC_URL=https://app.ideaads.com`.
+   Сервер сам узнаёт его из `RAILWAY_PUBLIC_DOMAIN`. Рабочий адрес сервиса: `https://ideaads-production.up.railway.app`
+   (в Variables `PUBLIC_URL=https://ideaads-production.up.railway.app`). Как сменить адрес — раздел 7.
 5. **Variables** (пока без Instagram):
 
    | Переменная | Значение |
@@ -205,15 +205,16 @@ python scripts/analyze_export.py путь/к/instagram-export.zip --yes
 отправляются (работают только аккаунты с ролью в приложении). Статистика по новым студиям начнёт
 наполняться после одобрения Advanced Access.
 
-## 7. Свой домен app.ideaads.com
+## 7. Смена адреса сервиса
 
-1. Railway → сервис → Settings → Networking → **Custom Domain** → `app.ideaads.com`, порт тот, что предложит Railway.
-   Railway покажет запись CNAME (и иногда TXT для проверки).
-2. У регистратора домена ideaads.com → DNS: запись **CNAME**, имя `app`, значение из Railway; TXT — если Railway её показал.
-   В Cloudflare облако у этой записи серое (DNS only), пока Railway не выпустит сертификат.
-3. Дождаться в Railway зелёной галочки (сертификат выпущен), проверить `https://app.ideaads.com/health`.
-4. Railway → Variables: `PUBLIC_URL=https://app.ideaads.com`. После деплоя сервер сам переставит webhook Telegram.
-5. Meta: Webhooks (Instagram) → Callback URL `https://app.ideaads.com/webhooks/instagram`, тот же Verify token;
-   Facebook Login for Business → Settings → Valid OAuth Redirect URIs `https://app.ideaads.com/connect/callback`;
-   App settings → Basic → App domains `app.ideaads.com`, Privacy Policy URL и Data deletion URL на новом домене.
-6. Старый адрес `*.up.railway.app` оставить до конца проверки: он продолжает работать.
+Адрес меняется в Railway → Settings → Networking → Public Networking (карандаш у сгенерированного домена).
+Старый адрес перестаёт работать сразу, поэтому всё ниже делается подряд:
+
+1. Railway → Variables: `PUBLIC_URL=https://<новый адрес>`. После деплоя сервер сам переставит webhook Telegram.
+2. Meta → Use cases → Instagram API → Configure webhooks: Callback URL `https://<новый адрес>/webhooks/instagram`,
+   тот же Verify token → Verify and save.
+3. Facebook Login for Business → Settings → Valid OAuth Redirect URIs: `https://<новый адрес>/connect/callback`.
+4. App settings → Basic: App domains, Privacy Policy URL (`/privacy`), Data deletion instructions URL (`/data-deletion`).
+5. Ссылки в заявке App Review.
+
+Свой домен (например app.ideaads.com) подключается там же через Custom Domain, плюс запись CNAME у регистратора.
