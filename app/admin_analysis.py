@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import asyncio
-import hmac
 import json
 import logging
 import secrets
@@ -17,14 +16,15 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-from urllib.parse import parse_qs, quote
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from .classifier import TopicClassifier
 from .config import Settings
-from .i18n import brand, lang_of, remember, switcher, t
+from . import ui
+from .i18n import lang_of, t
 from .history_analysis import Message, Thread, analyze_threads, estimate, find_owner, read_export
 from .service import Service
 from .telegram import esc
@@ -131,51 +131,23 @@ class AnalysisRunner:
             self.running = False
 
 
-def _page(body: str, request: Request | None = None) -> HTMLResponse:
-    lang = lang_of(request) if request else "ru"
-    html = f"""<!doctype html><html lang="{lang}"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{t(lang, 'an_title')} · {brand(request)}</title>
-<style>
-:root{{--bg:#f6f5f2;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--accent:#0a66ff;--border:#ddd;--warn:#b25000}}
-@media (prefers-color-scheme: dark){{:root{{--bg:#121214;--card:#1c1c1f;--text:#f2f2f3;--muted:#9a9aa1;--accent:#3a82ff;--border:#333;--warn:#ffb067}}}}
-body{{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,sans-serif}}
-main{{max-width:900px;margin:0 auto;padding:24px 16px}}
-.card{{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;margin-bottom:16px}}
-.muted{{color:var(--muted)}} .warn{{color:var(--warn)}}
-textarea{{width:100%;box-sizing:border-box;min-height:320px;font:13px/1.45 ui-monospace,monospace;padding:10px;
-border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)}}
-button,input[type=number]{{font:inherit;border-radius:10px;padding:8px 14px}}
-button{{background:var(--accent);color:#fff;border:0;cursor:pointer}}
-input[type=number]{{border:1px solid var(--border);background:var(--bg);color:var(--text);width:110px}}
-label{{margin-right:12px}} h2{{margin-top:0}}
-.lang{{float:right;font-size:14px;margin-top:6px}} .lang a{{color:var(--accent)}}
-.brand{{font-weight:700;letter-spacing:.02em;color:var(--accent);margin-bottom:8px}}
-</style></head><body><main>{switcher(request) if request else ""}{body}</main></body></html>"""
-    response = HTMLResponse(html)
-    return remember(request, response) if request else response
-
-
 def build_router(settings: Settings, service: Service) -> APIRouter:
     router = APIRouter()
     runner = AnalysisRunner(settings, service)
 
-    def check(token: str) -> None:
-        if not settings.admin_token or not hmac.compare_digest(token, settings.admin_token):
-            raise HTTPException(status_code=403)
-
     @router.get("/admin/analysis", response_class=HTMLResponse)
-    async def page(request: Request, token: str = ""):
-        check(token)
+    async def page(request: Request):
+        if (r := ui.guard(request, settings)) is not None:
+            return r
         lg = lang_of(request)
         st = runner.state()
         status = st.get("status", "idle")
-        parts = [f"<h1>{t(lg, 'an_title')}</h1>"]
-        form = f"""<form method="post" action="/admin/analysis/start">
-<input type="hidden" name="token" value="{esc(token)}">
-<label>{t(lg, 'an_max')} <input type="number" name="max_conversations" value="300" min="10" max="2000"></label>
-<label>{t(lg, 'an_limit')} <input type="number" name="max_usd" value="15" min="1" max="200" step="1"></label>
-<button type="submit">{t(lg, 'an_run')}</button></form>
-<p class="muted">{t(lg, 'an_api_hint')}</p>"""
+        parts = [f"<div class='head'><div><h1>{t(lg, 'an_title')}</h1></div></div>"]
+        form = f"""<p class="muted">{t(lg, 'an_api_hint')}</p>
+<form method="post" action="/admin/analysis/start" class="grid-form">
+<label>{t(lg, 'an_max')}<input type="number" name="max_conversations" value="300" min="10" max="2000"></label>
+<label>{t(lg, 'an_limit')}<input type="number" name="max_usd" value="15" min="1" max="200" step="1"></label>
+<div><button type="submit">{t(lg, 'an_run')}</button></div></form>"""
         if status == "running" or runner.running:
             parts.append(f"<div class='card'><h2>{t(lg, 'an_running')}</h2><p>{esc(st.get('step', ''))}</p>"
                          f"<p class='muted'>{t(lg, 'an_autoreload')}</p></div>"
@@ -190,18 +162,19 @@ def build_router(settings: Settings, service: Service) -> APIRouter:
                              "err": t(lg, "an_upload_err"), "net": t(lg, "an_net_err")}, ensure_ascii=False)
             parts.append(f"""<div class='card'><h2>{t(lg, 'an_zip')}</h2>
 <p class="muted">{t(lg, 'an_zip_hint')}</p>
-<input type="file" id="zip" accept=".zip,application/zip">
-<label>{t(lg, 'an_max')} <input type="number" id="zmax" value="300" min="10" max="2000"></label>
-<label>{t(lg, 'an_limit')} <input type="number" id="zusd" value="15" min="1" max="200"></label>
-<button type="button" id="up">{t(lg, 'an_upload')}</button>
-<p id="upstatus" class="muted"></p>
+<div class="grid-form">
+<label>.zip<input type="file" id="zip" accept=".zip,application/zip"></label>
+<label>{t(lg, 'an_max')}<input type="number" id="zmax" value="300" min="10" max="2000"></label>
+<label>{t(lg, 'an_limit')}<input type="number" id="zusd" value="15" min="1" max="200"></label>
+<div><button type="button" id="up">{t(lg, 'an_upload')}</button></div></div>
+<p id="upstatus" class="muted" style="margin-top:10px"></p>
 <script>
 const L = {js};
 document.getElementById("up").onclick = () => {{
   const f = document.getElementById("zip").files[0];
   const st = document.getElementById("upstatus");
   if (!f) {{ st.textContent = L.choose; return; }}
-  const q = new URLSearchParams({{token: {json.dumps(token)}, max_conversations: document.getElementById("zmax").value,
+  const q = new URLSearchParams({{max_conversations: document.getElementById("zmax").value,
                                   max_usd: document.getElementById("zusd").value}});
   const x = new XMLHttpRequest();
   x.open("POST", "/admin/analysis/upload?" + q.toString());
@@ -222,13 +195,12 @@ document.getElementById("up").onclick = () => {{
             contacts = st.get("personal_contacts") or []
             parts.append(f"<div class='card'><h2>{t(lg, 'an_personal')}</h2><p class='muted'>{t(lg, 'an_personal_hint')}</p>"
                          f"<textarea readonly style='min-height:160px'>{esc(chr(10).join('@' + c for c in contacts))}</textarea></div>")
-        return _page("".join(parts), request)
+        return ui.page(request, t(lg, "an_title"), "".join(parts), active="analysis")
 
     @router.post("/admin/analysis/start")
     async def start(request: Request):
         form = {k: v[0] for k, v in parse_qs((await request.body()).decode()).items()}
-        token = form.get("token", "")
-        check(token)
+        ui.require(request, settings, form.get("token", ""))
         try:
             max_conversations = int(form.get("max_conversations", 300))
             max_usd = float(form.get("max_usd", 15))
@@ -236,11 +208,11 @@ document.getElementById("up").onclick = () => {{
             raise HTTPException(status_code=400, detail="bad numbers")
         if not runner.running:
             service._spawn(runner.run(max(10, min(max_conversations, 2000)), max(1.0, min(max_usd, 200.0))))
-        return RedirectResponse(f"/admin/analysis?token={quote(token)}", status_code=303)
+        return RedirectResponse("/admin/analysis", status_code=303)
 
     @router.post("/admin/analysis/upload")
     async def upload(request: Request, token: str = "", max_conversations: int = 300, max_usd: float = 15):
-        check(token)
+        ui.require(request, settings, token)
         if runner.running:
             raise HTTPException(status_code=409, detail="Анализ уже идёт")
         path = Path(settings.db_path).parent / f"upload-{secrets.token_hex(8)}.zip"

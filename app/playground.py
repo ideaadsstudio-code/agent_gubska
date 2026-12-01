@@ -14,10 +14,11 @@ import itertools
 import time
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 
+from . import ui
 from .agent import Agent
 from .classifier import TopicClassifier
 from .config import Settings
@@ -97,22 +98,30 @@ def build_router(settings: Settings, agent: Agent, classifier: TopicClassifier |
     mids = itertools.count(1)
     router = APIRouter()
 
-    def check(token: str) -> None:
-        if not settings.playground_token or not hmac.compare_digest(token, settings.playground_token):
-            raise HTTPException(status_code=403, detail="wrong token")
-
     def client_id(session: str) -> str:
         return "pg_" + "".join(ch for ch in session if ch.isalnum())[:32]
 
+    def allowed(request: Request, token: str) -> bool:
+        return ui.authed(request, settings) or bool(
+            settings.playground_token and token and hmac.compare_digest(token, settings.playground_token))
+
     @router.get("/playground", response_class=HTMLResponse)
-    async def page():
+    async def page(request: Request):
         if not settings.playground_token:
             raise HTTPException(status_code=404)
-        return PAGE.replace("__BRAND__", html.escape(settings.bot_name))
+        tok = request.query_params.get("token", "")
+        # Ссылка с паролем тестового чата (для тестировщиков) открывается без входа в панель.
+        tester = bool(tok) and not ui.token_ok(settings, tok) and hmac.compare_digest(tok, settings.playground_token)
+        if not tester and (r := ui.guard(request, settings)) is not None:
+            return r
+        header = ui.public_header(settings.bot_name) if tester else ui.admin_header(request, "playground")
+        return (PAGE.replace("__CSS__", ui.CSS).replace("__HEADER__", header)
+                .replace("__BRAND__", html.escape(settings.bot_name)))
 
     @router.post("/playground/api/message")
-    async def message(body: MessageIn) -> dict[str, Any]:
-        check(body.token)
+    async def message(body: MessageIn, request: Request) -> dict[str, Any]:
+        if not allowed(request, body.token):
+            raise HTTPException(status_code=403, detail="wrong token")
         text = body.text.strip()[:2000]
         if not text:
             raise HTTPException(status_code=400, detail="empty")
@@ -137,8 +146,9 @@ def build_router(settings: Settings, agent: Agent, classifier: TopicClassifier |
         }
 
     @router.post("/playground/api/reset")
-    async def reset(body: ResetIn) -> dict[str, bool]:
-        check(body.token)
+    async def reset(body: ResetIn, request: Request) -> dict[str, bool]:
+        if not allowed(request, body.token):
+            raise HTTPException(status_code=403, detail="wrong token")
         conv = db.find_conversation(client_id(body.session))
         if conv:
             db.execute("DELETE FROM conversations WHERE id = ?", (conv.id,))
@@ -151,28 +161,28 @@ PAGE = """<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Тестовый чат · __BRAND__</title>
-<style>
-:root{--bg:#f6f5f2;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--me:#0a66ff;--me-text:#fff;--bot:#ececec;--note:#fff6dc;--note-text:#5c4500;--border:#ddd}
-@media (prefers-color-scheme: dark){:root{--bg:#121214;--card:#1c1c1f;--text:#f2f2f3;--muted:#9a9aa1;--me:#3a82ff;--bot:#2a2a2e;--note:#3a3220;--note-text:#f3dfa8;--border:#333}}
-*{box-sizing:border-box}html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--text);font:16px/1.45 system-ui,-apple-system,sans-serif;display:flex;flex-direction:column}
-header{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center;justify-content:space-between}
-header b{font-size:17px}header small{color:var(--muted);display:block;font-size:13px}
-button{font:inherit;border:1px solid var(--border);background:var(--card);color:var(--text);border-radius:10px;padding:8px 12px;cursor:pointer}
-#log{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:8px}
-.m{max-width:85%;padding:9px 13px;border-radius:16px;white-space:pre-wrap;word-wrap:break-word}
-.me{align-self:flex-end;background:var(--me);color:var(--me-text);border-bottom-right-radius:4px}
-.bot{align-self:flex-start;background:var(--bot);border-bottom-left-radius:4px}
-.note{align-self:stretch;background:var(--note);color:var(--note-text);font-size:14px;border-radius:10px;max-width:none}
+<style>__CSS__
+html,body{height:100%}
+body{display:flex;flex-direction:column}
+.chat{flex:1;display:flex;flex-direction:column;width:100%;max-width:820px;margin:0 auto;min-height:0;padding:0 16px}
+.chat-head{display:flex;gap:12px;align-items:center;justify-content:space-between;padding:18px 0 12px;flex-wrap:wrap}
+.chat-head h1{font-size:20px;margin:0}
+#log{flex:1;overflow-y:auto;padding:12px 0;display:flex;flex-direction:column;gap:8px;min-height:200px}
+.m{max-width:85%;padding:10px 14px;border-radius:18px;white-space:pre-wrap;word-wrap:break-word}
+.me{align-self:flex-end;background:var(--accent);color:var(--accent-text);border-bottom-right-radius:5px}
+.bot{align-self:flex-start;background:var(--surface);border:1px solid var(--border);border-bottom-left-radius:5px}
+.m.note{align-self:stretch;background:var(--warn-soft);color:var(--warn);font-size:14px;border-radius:12px;max-width:none}
 .sys{align-self:center;color:var(--muted);font-size:13px;text-align:center}
-form{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--border);background:var(--card)}
-textarea{flex:1;font:inherit;resize:none;border:1px solid var(--border);border-radius:12px;padding:9px 12px;background:var(--bg);color:var(--text);min-height:42px;max-height:140px}
-#send{background:var(--me);color:#fff;border:none}
+form#f{display:flex;gap:8px;padding:12px 0 18px;position:sticky;bottom:0;background:var(--bg)}
+form#f textarea{flex:1;resize:none;min-height:46px;max-height:140px;font:inherit;border-radius:14px;padding:11px 14px}
 </style></head><body>
-<header><div><b>__BRAND__ · тестовый чат</b><small>Вы пишете как клиент. В Instagram ничего не уходит.</small></div>
-<button id="reset" type="button">Новый диалог</button></header>
+__HEADER__
+<div class="chat">
+<div class="chat-head"><div><h1>Тестовый чат</h1><p class="sub small">Вы пишете как клиент. В Instagram ничего не уходит.</p></div>
+<button id="reset" type="button" class="ghost">Новый диалог</button></div>
 <div id="log" aria-live="polite"></div>
 <form id="f"><textarea id="t" rows="1" placeholder="Сообщение…" required></textarea><button id="send">Отправить</button></form>
+</div>
 <script>
 const token = new URLSearchParams(location.search).get("token") || "";
 const store = (k, v) => { try { v === undefined ? null : localStorage.setItem(k, v); return localStorage.getItem(k); } catch (e) { return null; } };
@@ -185,7 +195,7 @@ const scopeNote = {ignored: "Фильтр решил, что диалог не �
   personal: "Диалог отнесён к личным: бот молчит.", unknown: "Пока неясно, про тату ли диалог: бот ждёт следующего сообщения."};
 async function post(path, body) {
   const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({token, session, ...body})});
-  if (r.status === 403) throw new Error("Неверная ссылка: в адресе нужен ?token=…");
+  if (r.status === 403) throw new Error("Нет доступа: войдите в панель (/login) или откройте ссылку с ?token=…");
   if (!r.ok) throw new Error("Ошибка сервера " + r.status);
   return r.json();
 }

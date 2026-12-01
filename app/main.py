@@ -24,11 +24,12 @@ from .admin_analysis import build_router as build_admin_analysis
 from .ig_auth import build_router as build_ig_auth
 from .playground import build_router as build_playground
 from .service import Service
+from . import ui
 from .telegram import TelegramClient, esc
 
 log = logging.getLogger(__name__)
 
-POLICY_DATE = "30 November 2026"  # менять при каждой правке текста политики
+POLICY_DATE = "1 December 2026"  # менять при каждой правке текста политики
 
 
 def build_service(settings: Settings) -> Service:
@@ -89,6 +90,7 @@ def create_app(settings: Settings | None = None, service: Service | None = None,
 
     app = FastAPI(title=settings.bot_name, lifespan=lifespan)
     app.state.service = service
+    app.include_router(ui.build_router(settings))
     app.include_router(build_playground(settings, service.agent, service.classifier, service.db))
     app.include_router(build_ig_auth(settings, service))
     app.include_router(build_admin_analysis(settings, service))
@@ -134,22 +136,24 @@ def create_app(settings: Settings | None = None, service: Service | None = None,
         await service.handle_telegram(await request.json())
         return {"ok": True}
 
-    legal_style = ("body{font-family:system-ui,sans-serif;max-width:720px;margin:2rem auto;padding:0 16px;"
-                   "line-height:1.55;color:#1d1d1f;background:#fff}"
-                   "@media (prefers-color-scheme: dark){body{color:#f2f2f3;background:#121214}a{color:#7aa7ff}}")
-
     @app.get("/", response_class=HTMLResponse)
-    async def home():
+    async def home(request: Request):
         name = esc(settings.bot_name)
-        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{name}</title>
-<style>{legal_style}</style></head><body>
-<h1>{name}</h1>
-<p>{name} is an AI assistant service by Ideaadsstudio for tattoo studios. It helps studios answer Instagram Direct
-messages about their services and passes booking requests to the studio's staff. Studio staff review the assistant's
-replies and can take over any conversation.</p>
-<p><a href="/privacy">Privacy Policy</a> · <a href="/data-deletion">Data deletion</a></p>
-</body></html>"""
+        team = '<a class="btn ghost sm" href="/login">Team sign in</a>' if settings.admin_token else ""
+        features = (
+            ("Replies from the studio's own information",
+             "Prices, styles and booking rules come from each studio's knowledge base. Nothing is invented."),
+            ("People stay in charge",
+             "Staff review drafts in a private Telegram group, and any conversation can be taken over in one tap."),
+            ("Clear and respectful",
+             "Clients always know they are talking to an AI assistant and can write “human” at any time."),
+        )
+        cards = "".join(f'<div class="card"><h3>{a}</h3><p class="muted" style="margin:0">{b}</p></div>' for a, b in features)
+        return ui.public_html(settings, name, f"""<section class="hero">
+<h1>An AI assistant for tattoo studios’ Instagram Direct</h1>
+<p>{name} helps tattoo studios answer questions about their services, collects booking requests and passes them to the
+studio’s team. Built by {esc(settings.trade_name or settings.legal_name)}.</p></section>
+<div class="features">{cards}</div>""", narrow=False, header_right=team)
 
     def operator_block() -> str:
         """Кто оператор сервиса: те же данные, что в верификации бизнес-портфолио Meta."""
@@ -168,9 +172,7 @@ replies and can take over any conversation.</p>
     async def data_deletion():
         name = esc(settings.bot_name)
         contact = f" or email {esc(settings.privacy_contact)}" if settings.privacy_contact else ""
-        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{name} — Data Deletion</title>
-<style>{legal_style}</style></head><body>
+        return ui.public_html(settings, f"{name} — Data Deletion", f"""<div class="doc">
 <h1>How to delete your data</h1>
 <p>{name} is the AI assistant service that tattoo studios use to answer Instagram Direct messages. Each studio keeps
 its conversations with clients for up to {settings.retention_days} days, after which they are deleted automatically.</p>
@@ -190,7 +192,7 @@ studio's address or message us on Instagram. We delete it within 30 days and con
 <h2>Contact</h2>
 {operator_block()}
 <p>See also our <a href="/privacy">Privacy Policy</a>.</p>
-</body></html>"""
+</div>""")
 
     @app.get("/privacy", response_class=HTMLResponse)
     async def privacy():
@@ -201,9 +203,7 @@ studio's address or message us on Instagram. We delete it within 30 days and con
         general = (f'<p>This policy supplements the <a href="{esc(settings.company_policy_url)}">general Privacy Policy</a> '
                    f"of {operator}, which covers our website and other services. For the {name} service, this policy "
                    "applies.</p>") if settings.company_policy_url else ""
-        return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{name} — Privacy Policy</title>
-<style>{legal_style}</style></head><body>
+        return ui.public_html(settings, f"{name} — Privacy Policy", f"""<div class="doc">
 <h1>{name} Privacy Policy</h1>
 <p><i>Last updated: {POLICY_DATE}</i></p>
 
@@ -274,8 +274,8 @@ in Ukraine, the Ukrainian Parliament Commissioner for Human Rights; in the UK, t
 in the EU, the authority of your country.</p>
 
 <h2>10. Cookies</h2>
-<p>The public pages of {name} do not use analytics or advertising cookies. The dashboard for studio staff uses one
-strictly necessary cookie that remembers the chosen interface language.</p>
+<p>The public pages of {name} do not use analytics or advertising cookies. The dashboard for our staff uses two
+strictly necessary cookies: one keeps the staff member signed in, the other remembers the chosen interface language.</p>
 
 <h2>11. Children</h2>
 <p>The service is meant for adults. Studios do not tattoo minors, and we do not knowingly process data of children.
@@ -288,6 +288,6 @@ and we will inform connected studios of material changes by email.</p>
 
 <h2>13. Contact us</h2>
 <p>Questions about this policy or your data: {email or "see the contact details in section 1"}.</p>
-</body></html>"""
+</div>""")
 
     return app

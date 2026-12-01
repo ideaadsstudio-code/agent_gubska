@@ -17,11 +17,28 @@ COOKIE = "admin_lang"
 STRINGS: dict[str, dict[str, str]] = {
     # общие
     "save": {"ru": "Сохранить", "en": "Save"},
-    "cancel": {"ru": "отмена", "en": "cancel"},
+    "cancel": {"ru": "Отмена", "en": "Cancel"},
     "edit": {"ru": "редактировать", "en": "edit"},
     "missing_title": {"ru": "Не хватает настроек", "en": "Settings missing"},
     "missing_body": {"ru": "Добавьте в Railway → Variables: {names}.", "en": "Add to Railway → Variables: {names}."},
+    # шапка и вход
+    "nav_accounts": {"ru": "Аккаунты", "en": "Accounts"},
+    "nav_connect": {"ru": "Подключение", "en": "Connect"},
+    "nav_analysis": {"ru": "Анализ", "en": "Analysis"},
+    "nav_playground": {"ru": "Тестовый чат", "en": "Test chat"},
+    "logout": {"ru": "Выйти", "en": "Log out"},
+    "login_title": {"ru": "Вход в {name}", "en": "Sign in to {name}"},
+    "login_sub": {"ru": "Панель агентства: аккаунты студий, подключение страниц, статистика.",
+                  "en": "Agency dashboard: studio accounts, Page connections and statistics."},
+    "login_password": {"ru": "Пароль", "en": "Password"},
+    "login_btn": {"ru": "Войти", "en": "Sign in"},
+    "login_wrong": {"ru": "Неверный пароль.", "en": "Wrong password."},
+    "login_locked": {"ru": "Слишком много попыток. Попробуйте через 15 минут.",
+                     "en": "Too many attempts. Try again in 15 minutes."},
     # аккаунты
+    "accounts_sub": {"ru": "Подключённые страницы студий и статистика за 7 дней.",
+                     "en": "Connected studio Pages and statistics for the last 7 days."},
+    "no_accounts": {"ru": "Пока нет подключённых страниц.", "en": "No Pages connected yet."},
     "accounts": {"ru": "Аккаунты", "en": "Accounts"},
     "connect_pages_btn": {"ru": "+ Подключить страницы", "en": "+ Connect Pages"},
     "analysis_link": {"ru": "Анализ переписки", "en": "Conversation analysis"},
@@ -159,5 +176,4 @@ def switcher(request: Request) -> str:
         query = "&".join(f"{k}={quote(v)}" for k, v in {**params, "lang": code}.items())
         label = code.upper()
         parts.append(f"<b>{label}</b>" if code == current else f'<a href="{request.url.path}?{query}">{label}</a>')
-    return (f'<div class="lang">{" · ".join(parts)}</div>'
-            f'<div class="brand">{brand(request)}</div>')
+    return f'<div class="lang">{" · ".join(parts)}</div>'

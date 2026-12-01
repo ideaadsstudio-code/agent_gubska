@@ -100,7 +100,7 @@ def make_app(env, settings, monkeypatch, haiku_topics: list[str]):
 def test_analysis_requires_admin_token(env, settings, monkeypatch):
     app, _ = make_app(env, settings, monkeypatch, [])
     with TestClient(app) as c:
-        assert c.get("/admin/analysis").status_code == 403
+        assert c.get("/admin/analysis", follow_redirects=False).headers["location"].startswith("/login")
         assert c.post("/admin/analysis/start", data={"token": "nope"}).status_code == 403
 
 

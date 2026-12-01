@@ -120,7 +120,7 @@ def test_playground_chat(env, settings):
     settings.playground_token = "pg-secret"
     env.claude.queue(msg(text("We do fine line!")))
     with make_client(env) as c:
-        assert "Тестовый чат" in c.get("/playground").text
+        assert "Тестовый чат" in c.get("/playground", params={"token": "pg-secret"}).text
         bad = c.post("/playground/api/message", json={"token": "nope", "session": "s1", "text": "hi"})
         assert bad.status_code == 403
         r = c.post("/playground/api/message", json={"token": "pg-secret", "session": "s1", "text": "Fine line?"})
@@ -204,6 +204,7 @@ def test_legal_pages_name_the_service(env):
     env.settings.legal_name, env.settings.trade_name = "Example Ltd", ""
     assert "operated by Example Ltd" in client.get("/privacy").text
     assert "IdeAAds" in client.get("/data-deletion").text
+    assert "Team sign in" not in client.get("/").text  # без пароля панели входа нет
     home = client.get("/")
     assert home.status_code == 200 and "/privacy" in home.text
 

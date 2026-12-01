@@ -63,8 +63,54 @@ def start_state(c) -> str:
 def test_connect_requires_admin(env, settings, monkeypatch):
     app, _, _ = make(env, settings, monkeypatch)
     with TestClient(app) as c:
-        assert c.get("/connect").status_code == 403
-        assert c.get("/admin/accounts", params={"token": "x"}).status_code == 403
+        r = c.get("/connect", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/login?next=%2Fconnect"
+        assert c.get("/admin/accounts", params={"token": "x"}, follow_redirects=False).headers["location"].startswith("/login")
+        assert c.post("/admin/accounts/1", content="mode=off",
+                      headers={"Content-Type": "application/x-www-form-urlencoded"}).status_code == 403
+
+
+def test_login_flow(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        page = c.get("/login", params={"next": "/connect"})
+        assert page.status_code == 200 and 'type="password"' in page.text
+        bad = c.post("/login", data={"password": "nope", "next": "/connect"})
+        assert bad.status_code == 401 and "Неверный пароль" in bad.text
+        ok = c.post("/login", data={"password": "adm", "next": "/connect"}, follow_redirects=False)
+        assert ok.status_code == 303 and ok.headers["location"] == "/connect"
+        assert "Continue with Facebook" in c.get("/connect").text  # дальше без пароля в адресе
+        accounts = c.get("/admin/accounts").text
+        assert 'href="/logout"' in accounts and 'href="/connect"' in accounts and "token=" not in accounts
+        # Чужой адрес в next не принимается.
+        assert c.post("/login", data={"password": "adm", "next": "//evil.example"},
+                      follow_redirects=False).headers["location"] == "/admin/accounts"
+        c.get("/logout")
+        assert c.get("/admin/accounts", follow_redirects=False).status_code == 303
+
+
+def test_token_in_url_becomes_cookie(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        r = c.get("/admin/accounts", params={"token": "adm", "lang": "en"}, follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/admin/accounts?lang=en"
+        assert "ideaads_session" in r.headers.get("set-cookie", "")
+
+
+def test_login_rate_limit(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        for _ in range(10):
+            c.post("/login", data={"password": "nope"})
+        assert c.post("/login", data={"password": "adm"}).status_code == 429
+
+
+def test_callback_page_links_back(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        state = start_state(c)
+        page = c.get("/connect/callback", params={"state": state, "code": "OK"}).text
+    assert 'href="/admin/accounts"' in page and 'href="/connect"' in page
 
 
 def test_connect_creates_accounts_and_updates_existing(env, settings, monkeypatch):
@@ -121,7 +167,8 @@ def test_stats_unanswered(env, settings, monkeypatch):
     env.db.log_activity(1, "c2", "client", now - 2 * 86400)  # без ответа
     with TestClient(app) as c:
         page = c.get("/admin/accounts", params={"token": "adm"}).text
-    assert "диалогов <b>2</b>" in page and 'без ответа &gt;24 ч <b class="warn">1</b>' in page
+    assert "<b>2</b><span>диалогов</span>" in page
+    assert "<div class='stat alert'><b>1</b><span>без ответа &gt;24 ч</span>" in page
 
 
 def test_language_switch(env, settings, monkeypatch):

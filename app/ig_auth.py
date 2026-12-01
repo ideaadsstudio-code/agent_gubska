@@ -30,18 +30,12 @@ LINK_TTL = 86400
 
 
 def _page(title: str, body: str) -> str:
+    from .ui import CSS, public_header
+
     return f"""<!doctype html><html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{esc(title)} · IdeAAds</title>
-<style>
-:root{{--bg:#f6f5f2;--card:#fff;--text:#1d1d1f;--muted:#6e6e73;--accent:#0a66ff;--border:#ddd}}
-@media (prefers-color-scheme: dark){{:root{{--bg:#121214;--card:#1c1c1f;--text:#f2f2f3;--muted:#9a9aa1;--accent:#3a82ff;--border:#333}}}}
-body{{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,sans-serif}}
-main{{max-width:640px;margin:0 auto;padding:32px 16px}}
-.card{{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px}}
-p.muted{{color:var(--muted)}} textarea{{width:100%;box-sizing:border-box;font:13px/1.4 ui-monospace,monospace;
-padding:10px;border-radius:10px;border:1px solid var(--border);background:var(--bg);color:var(--text)}}
-button{{font:inherit;background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 16px;margin-top:10px;cursor:pointer}}
-</style></head><body><main><div class="card"><h1>{esc(title)}</h1>{body}</div></main></body></html>"""
+<style>{CSS}</style></head><body>{public_header("IdeAAds")}<main><div class="wrap narrow"><div class="card">
+<h1>{esc(title)}</h1>{body}</div></div></main></body></html>"""
 
 
 def build_router(settings: Settings, service: Service) -> APIRouter:
