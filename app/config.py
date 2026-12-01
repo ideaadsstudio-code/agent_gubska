@@ -96,6 +96,7 @@ class Settings:
     legal_phone: str = "+380982302304"
     legal_website: str = "https://ideaads.biz/"
     company_policy_url: str = "https://ideaads.biz/en/privacy-policy"  # общая политика агентства
+    reviewer_token: str = ""  # пароль входа для проверяющих Meta: видят только подключённые ими аккаунты
     bot_name: str = "IdeAAds"  # название сервиса: админка, Telegram, политика конфиденциальности (не для клиентов студий)
     public_url: str = ""  # https://<домен>; на Railway берётся из RAILWAY_PUBLIC_DOMAIN
     playground_token: str = ""  # пароль тестового чата /playground; пусто: страница выключена
@@ -139,6 +140,7 @@ class Settings:
         s.db_path = os.getenv("DB_PATH", s.db_path)
         s.studio_name = os.getenv("STUDIO_NAME", s.studio_name)
         s.bot_name = os.getenv("BOT_NAME", s.bot_name)
+        s.reviewer_token = os.getenv("REVIEWER_TOKEN", "").strip()
         for field, env in (("legal_name", "LEGAL_NAME"), ("trade_name", "TRADE_NAME"), ("legal_address", "LEGAL_ADDRESS"),
                            ("legal_phone", "LEGAL_PHONE"), ("legal_website", "LEGAL_WEBSITE")):
             if os.getenv(env, "").strip():

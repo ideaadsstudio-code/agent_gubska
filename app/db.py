@@ -22,6 +22,9 @@ CREATE TABLE IF NOT EXISTS accounts (
     telegram_chat_id TEXT,                       -- группа студии; пусто: общая группа
     knowledge_base TEXT,                         -- пусто у аккаунта 1: knowledge/knowledge_base.md
     studio_name TEXT,
+    owner TEXT,                                  -- NULL: агентство; 'reviewer': подключил проверяющий Meta
+    review_drafts INTEGER,                       -- NULL: как APPROVAL_MODE; 1: черновики в Telegram; 0: отвечать сразу
+    ice_breakers INTEGER NOT NULL DEFAULT 0,     -- кнопки быстрых вопросов в Direct
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
@@ -136,6 +139,13 @@ class Account:
     telegram_chat_id: str | None
     knowledge_base: str | None
     studio_name: str | None
+    owner: str | None = None
+    review_drafts: bool | None = None
+    ice_breakers: bool = False
+
+    @property
+    def is_reviewer(self) -> bool:
+        return self.owner == "reviewer"
 
     @property
     def label(self) -> str:
@@ -145,9 +155,12 @@ class Account:
 def _account(row: sqlite3.Row | None) -> Account | None:
     if row is None:
         return None
-    return Account(**{k: row[k] for k in (
+    acc = Account(**{k: row[k] for k in (
         "id", "page_id", "page_name", "ig_id", "ig_username", "page_token", "mode", "telegram_chat_id",
-        "knowledge_base", "studio_name")})
+        "knowledge_base", "studio_name", "owner")})
+    acc.review_drafts = None if row["review_drafts"] is None else bool(row["review_drafts"])
+    acc.ice_breakers = bool(row["ice_breakers"])
+    return acc
 
 
 @dataclass
@@ -240,6 +253,11 @@ class Database:
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(conversations)").fetchall()}
         if "review_required" not in columns:
             self._conn.execute("ALTER TABLE conversations ADD COLUMN review_required INTEGER NOT NULL DEFAULT 0")
+        columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(accounts)").fetchall()}
+        for col, ddl in (("owner", "owner TEXT"), ("review_drafts", "review_drafts INTEGER"),
+                         ("ice_breakers", "ice_breakers INTEGER NOT NULL DEFAULT 0")):
+            if columns and col not in columns:
+                self._conn.execute(f"ALTER TABLE accounts ADD COLUMN {ddl}")
         columns = {r["name"] for r in self._conn.execute("PRAGMA table_info(learned_rules)").fetchall()}
         if "account_id" not in columns:
             self._conn.execute("ALTER TABLE learned_rules ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
@@ -286,7 +304,7 @@ class Database:
         self.execute(f"UPDATE accounts SET {cols} WHERE id = ?", (*fields.values(), account_id))
 
     def upsert_account(self, page_id: str, page_name: str, ig_id: str, ig_username: str, page_token: str,
-                       default_mode: str = "observe") -> tuple[Account, bool]:
+                       default_mode: str = "observe", owner: str | None = None) -> tuple[Account, bool]:
         """Подключение страницы: обновляет найденный аккаунт (по странице или Instagram) или создаёт новый.
         Возвращает (аккаунт, создан ли новый)."""
         with self._lock:
@@ -296,10 +314,13 @@ class Database:
                                     ig_username=ig_username, page_token=page_token)
                 return self.get_account(row["id"]), False  # type: ignore[return-value]
             now = time.time()
+            reviewer = owner == "reviewer"
+            # Аккаунт проверяющего Meta: ответы сразу (черновики ему не видны) и кнопки быстрых вопросов.
             cur = self.execute(
-                "INSERT INTO accounts(page_id, page_name, ig_id, ig_username, page_token, mode, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (page_id, page_name, ig_id, ig_username, page_token, default_mode, now, now),
+                "INSERT INTO accounts(page_id, page_name, ig_id, ig_username, page_token, mode, owner, review_drafts, "
+                "ice_breakers, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (page_id, page_name, ig_id, ig_username, page_token, default_mode, owner,
+                 0 if reviewer else None, 1 if reviewer else 0, now, now),
             )
             return self.get_account(int(cur.lastrowid)), True  # type: ignore[return-value]
 

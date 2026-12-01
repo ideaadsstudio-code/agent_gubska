@@ -17,7 +17,7 @@ AI-агент, который отвечает клиентам тату-мас�
 Сервис называется IdeAAds (BOT_NAME): админка, Telegram (имя и описание бота ставятся при старте), /privacy и /data-deletion, заявка Meta. Клиенты студий имя не видят: бот представляется «AI-ассистентом студии».
 
 ## Мультиаккаунт
-Таблица accounts: у каждой студии своя страница, токен, Telegram-группа, база знаний, выученные правила и режим (off / observe / bot). Аккаунт 1 — Губская (токен из IG_ACCESS_TOKEN, база из knowledge/knowledge_base.md, общая группа, если своя не задана). События распределяются по entry.id (Instagram-аккаунт студии); текущий аккаунт хранится в contextvar, self.ig / self.tg отдают клиентов этой студии. Подключение страниц: /connect (Facebook Login for Business, вход сотрудника агентства), панель: /admin/accounts. Вход в панель: /login (пароль ADMIN_TOKEN → подписанная cookie на 30 дней, /logout); старые ссылки с ?token= ставят cookie и убирают пароль из адреса. Общий дизайн всех страниц — app/ui.py. Админка двуязычная (app/i18n.py, ?lang=ru|en, запоминается в cookie): английский — для видео App Review. Новые аккаунты стартуют в режиме «только статистика» (таблица activity без текста). Сводки и технические алерты — в общую группу; группа студии видит и меняет только свои диалоги.
+Таблица accounts: у каждой студии своя страница, токен, Telegram-группа, база знаний, выученные правила и режим (off / observe / bot). Аккаунт 1 — Губская (токен из IG_ACCESS_TOKEN, база из knowledge/knowledge_base.md, общая группа, если своя не задана). События распределяются по entry.id (Instagram-аккаунт студии); текущий аккаунт хранится в contextvar, self.ig / self.tg отдают клиентов этой студии. Подключение страниц: /connect (Facebook Login for Business, вход сотрудника агентства), панель: /admin/accounts. Вход в панель: /login (пароль ADMIN_TOKEN → подписанная cookie на 30 дней, /logout); старые ссылки с ?token= ставят cookie и убирают пароль из адреса. Общий дизайн всех страниц — app/ui.py. REVIEWER_TOKEN — вход для проверяющих Meta: видят и меняют только подключённые ими аккаунты (accounts.owner=reviewer; ответы сразу, ice breakers включены), без анализа и тестового чата. У каждой студии: «Ответы» (черновик в Telegram / отправлять сразу, accounts.review_drafts, иначе APPROVAL_MODE) и кнопки быстрых вопросов в Direct (ice breakers, app/samples.py; нажатие приходит как postback и считается тату-запросом). Клиент удалил сообщение → удаляем у себя, отменяем черновик, заметка в Telegram. Пример базы знаний — кнопка «Вставить пример». Админка двуязычная (app/i18n.py, ?lang=ru|en, запоминается в cookie): английский — для видео App Review. Новые аккаунты стартуют в режиме «только статистика» (таблица activity без текста). Сводки и технические алерты — в общую группу; группа студии видит и меняет только свои диалоги.
 
 ## Поток данных
 Instagram webhook → сервер (проверка подписи, защита от дублей) → Claude API (системный промпт, база знаний, история диалога) → POST /me/messages на graph.facebook.com (токен страницы).
@@ -57,6 +57,7 @@ Instagram webhook → сервер (проверка подписи, защит�
 ## Секреты
 Только в переменных окружения хостинга, никогда в коде и не в чате:
 ANTHROPIC_API_KEY, IG_APP_SECRET (App secret приложения ideaads), IG_ACCESS_TOKEN, IG_VERIFY_TOKEN, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, TELEGRAM_WEBHOOK_SECRET, PLAYGROUND_TOKEN (пароль тестового чата и админки; ADMIN_TOKEN — отдельный пароль админки), позже GOOGLE_SERVICE_ACCOUNT_JSON и GOOGLE_CALENDAR_ID. Секреты только из латинских букв и цифр.
+Секрет для App Review: REVIEWER_TOKEN (отличается от ADMIN_TOKEN и PLAYGROUND_TOKEN).
 Не секретные настройки: DB_PATH=/data/agent.db (обязательно с «/» в начале, иначе база стирается при деплое), BOT_LAUNCH_DATE=2026-11-26, IG_API_MODE=facebook, META_APP_ID=1204090178622340, FB_LOGIN_CONFIG_ID, CLAUDE_MODEL, ANALYSIS_MODEL=claude-sonnet-5-5, APPROVAL_MODE.
 
 ## Открытые вопросы
@@ -66,7 +67,7 @@ ANTHROPIC_API_KEY, IG_APP_SECRET (App secret приложения ideaads), IG_A
 - Автовозврат бота после молчания менеджера: только по кнопке или через 24 ч (не решено).
 
 ## Статус
-Скелет готов (см. README.md): webhook, ядро агента, адаптеры Instagram и Telegram, SQLite, режим одобрения, фото-референсы через Files API, фильтр «только тату», тестовый чат /playground, анализ переписки /admin/analysis, обучение на ответах менеджера, мультиаккаунт (/connect, /admin/accounts), конфиг Railway, 164 теста (`python -m pytest`).
+Скелет готов (см. README.md): webhook, ядро агента, адаптеры Instagram и Telegram, SQLite, режим одобрения, фото-референсы через Files API, фильтр «только тату», тестовый чат /playground, анализ переписки /admin/analysis, обучение на ответах менеджера, мультиаккаунт (/connect, /admin/accounts), конфиг Railway, 169 тестов (`python -m pytest`).
 История диалога для модели только дописывается: не менять system, tools и прошлые сообщения, события между ходами передавать заметками.
 
 ## Следующий шаг

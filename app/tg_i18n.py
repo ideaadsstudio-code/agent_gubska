@@ -50,6 +50,8 @@ EN: dict[str, str] = {
     "✅ Исправленный ответ отправлен": "✅ Edited reply sent",
     "❌ Не отправлено, см. алерт": "❌ Not sent, see the alert",
     "Этот черновик уже неактуален, исправление не отправлено.": "This draft is outdated; the edit was not sent.",
+    "🗑 {who} удалил сообщение. Мы удалили его у себя, бот его больше не учитывает.":
+        "🗑 {who} unsent a message. We deleted it from our records; the assistant no longer uses it.",
     # ответы на нажатие кнопки
     "Это диалог другой студии": "This conversation belongs to another studio",
     "Диалог не найден": "Conversation not found",

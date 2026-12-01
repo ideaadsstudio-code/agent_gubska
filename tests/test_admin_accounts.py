@@ -186,3 +186,43 @@ def test_language_switch(env, settings, monkeypatch):
         assert "Sign in with" in connect and "Continue with Facebook" in connect
         back = c.get("/admin/accounts", params={"token": "adm", "lang": "ru"}).text
         assert "Подключить страницы" in back
+
+
+def test_reviewer_sees_only_own_accounts(env, settings, monkeypatch):
+    settings.reviewer_token = "rev"
+    env.db.update_account(1, ig_id="9000", ig_username="tattoo.by.gubska")
+    app, _, igs = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        r = c.post("/login", data={"password": "rev", "next": "/admin/analysis"}, follow_redirects=False)
+        assert r.headers["location"] == "/admin/accounts"
+        assert c.get("/admin/analysis", follow_redirects=False).headers["location"] == "/admin/accounts"
+        assert c.get("/playground", follow_redirects=False).status_code in (303, 404)
+        page = c.get("/admin/accounts").text
+        assert "tattoo.by.gubska" not in page and 'href="/admin/analysis"' not in page
+        assert c.post("/admin/accounts/1", content="mode=off",
+                      headers={"Content-Type": "application/x-www-form-urlencoded"}).status_code == 404
+        page = c.get("/connect").text  # без ?token=: остаёмся проверяющим
+        assert "Valid OAuth Redirect" not in page
+        href = page.split('href="https://www.facebook.com')[1].split('"')[0].replace("&amp;", "&")
+        state = parse_qs(urlparse(href).query)["state"][0]
+        done = c.get("/connect/callback", params={"state": state, "code": "ok"}).text
+        assert "ink.studio" in done
+        accs = {a.ig_id: a for a in env.db.list_accounts()}
+        assert accs["9000"].owner is None and accs["9000"].mode == "bot"  # чужая (агентства) не тронута по роли
+        rev = accs["9100"]
+        assert rev.is_reviewer and rev.review_drafts is False and rev.ice_breakers and rev.mode == "observe"
+        page = c.get("/admin/accounts").text
+        assert "ink.studio" in page and "tattoo.by.gubska" not in page
+        r = c.post(f"/admin/accounts/{rev.id}", content="mode=bot&replies=auto&ice_breakers=1",
+                   headers={"Content-Type": "application/x-www-form-urlencoded"}, follow_redirects=False)
+        assert r.status_code == 303
+    assert env.db.get_account(rev.id).mode == "bot"
+    assert igs[rev.id].ice_breakers and igs[rev.id].ice_breakers[0][1] == "IB_PRICE"
+    assert any("Meta reviewer" in t for t in env.tg.texts())
+
+
+def test_kb_page_has_sample_button(env, settings, monkeypatch):
+    app, _, _ = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        page = c.get("/admin/accounts/1/kb", params={"token": "adm"}).text
+    assert 'id="sample"' in page and "Demo Tattoo Studio" in page

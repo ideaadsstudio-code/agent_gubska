@@ -12,7 +12,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Callable
 
-from . import language
+from . import language, samples
 from .agent import Agent, AgentError, AgentResult, render_system_prompt
 from .classifier import TopicClassifier
 from .config import Settings
@@ -285,7 +285,9 @@ class Service:
         if self.db.is_personal_contact(conv.ig_user_id, username, conv.account_id):
             return "personal"
         old_contact = False
-        if self.settings.skip_existing_contacts:
+        acc = self.db.get_account(conv.account_id)
+        # Аккаунт проверяющего Meta: тестовые переписки до подключения не считаются «старыми контактами».
+        if self.settings.skip_existing_contacts and not (acc and acc.is_reviewer):
             # Переписка до запуска бота: бот может ответить, если сообщение про тату, но только черновиком.
             # Сообщения, пришедшие сейчас, тоже лежат в Instagram; старыми считаем те, что раньше запуска.
             old_contact = bool(await self.ig.had_messages_before(conv.ig_user_id, self._launch_at(conv.account_id)))
@@ -386,6 +388,14 @@ class Service:
         file_ids = self._file_ids([row])
         await self._delete_files(file_ids)
         self._redact(row["conversation_id"], file_ids, [row["text"]] if row["text"] else [])
+        cid = row["conversation_id"]
+        # Черновик мог быть ответом на удалённое сообщение: он больше не отправится.
+        await self._supersede_drafts(cid, "the client unsent a message")
+        conv = self.db.get_conversation(cid)
+        log.info("dialog #%s: client unsent a message, deleted from our records", cid)
+        if conv:
+            await self._tg_send(tr("🗑 {who} удалил сообщение. Мы удалили его у себя, бот его больше не учитывает.",
+                                   who=self._who(conv)))
 
     @staticmethod
     def _file_ids(rows) -> set[str]:
@@ -644,7 +654,7 @@ class Service:
     async def deliver(self, conversation_id: int, text: str) -> None:
         conv = self.db.get_conversation(conversation_id)
         assert conv
-        if self.settings.approval_mode or conv.review_required:
+        if self._review_drafts(conv.account_id) or conv.review_required:
             cur = self.db.execute(
                 "INSERT INTO drafts(conversation_id, text, created_at) VALUES (?, ?, ?)",
                 (conversation_id, text, self.clock()),
@@ -660,6 +670,13 @@ class Service:
             return
         if await self.send_to_client(conversation_id, text):
             self.db.update_conversation(conversation_id, needs_disclosure=False)
+
+    def _review_drafts(self, account_id: int) -> bool:
+        """Черновики на проверку в Telegram или ответ сразу: настройка студии, иначе APPROVAL_MODE."""
+        acc = self.db.get_account(account_id)
+        if acc and acc.review_drafts is not None:
+            return acc.review_drafts
+        return self.settings.approval_mode
 
     async def send_to_client(self, conversation_id: int, text: str, author: str = "bot") -> bool:
         conv = self.db.get_conversation(conversation_id)
@@ -959,6 +976,13 @@ class Service:
                     await self.alert(f"Расход Claude API за месяц ${spend:.2f}, это {threshold}%+ бюджета ${budget:.0f}.")
                 break
 
+    async def notice(self, text: str) -> None:
+        """Обычное служебное сообщение в общую группу (без значка ошибки)."""
+        try:
+            await self._tg_default.send(text)
+        except Exception:
+            log.exception("telegram notice failed")
+
     async def alert(self, text: str) -> None:
         """Технические алерты — всегда в общую группу."""
         try:
@@ -1129,6 +1153,22 @@ class Service:
         for acc in self.db.list_accounts():
             if acc.id != 1 and acc.page_token and acc.mode != "off":
                 await self.subscribe_account(acc)
+
+    async def apply_ice_breakers(self, acc: Account) -> bool:
+        """Кнопки быстрых вопросов в Direct студии: включены и бот отвечает — ставим, иначе убираем."""
+        token = _current_account.set(acc.id)
+        try:
+            if acc.ice_breakers and acc.mode == "bot":
+                await self.ig.set_ice_breakers(samples.ICE_BREAKERS)
+            else:
+                await self.ig.clear_ice_breakers()
+            return True
+        except Exception as e:
+            log.exception("ice breakers failed for account %s", acc.id)
+            await self.alert(f"Не удалось обновить кнопки быстрых вопросов у {esc(acc.label)}: {esc(e)}")
+            return False
+        finally:
+            _current_account.reset(token)
 
     async def subscribe_account(self, acc: Account) -> bool:
         token = _current_account.set(acc.id)

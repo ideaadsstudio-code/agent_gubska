@@ -39,6 +39,16 @@ STRINGS: dict[str, dict[str, str]] = {
     "accounts_sub": {"ru": "Подключённые страницы студий и статистика за 7 дней.",
                      "en": "Connected studio Pages and statistics for the last 7 days."},
     "no_accounts": {"ru": "Пока нет подключённых страниц.", "en": "No Pages connected yet."},
+    "no_accounts_reviewer": {"ru": "Подключите свою страницу кнопкой «+ Подключить страницы».",
+                             "en": "Connect your Page with the “+ Connect Pages” button to start."},
+    "accounts_sub_reviewer": {"ru": "Страницы, которые подключили вы, и статистика за 7 дней.",
+                              "en": "The Pages you connected and statistics for the last 7 days."},
+    "replies": {"ru": "Ответы", "en": "Replies"},
+    "replies_review": {"ru": "Черновик на проверку в Telegram", "en": "Staff review drafts in Telegram"},
+    "replies_auto": {"ru": "Отправлять сразу", "en": "Send automatically"},
+    "ice_breakers": {"ru": "Кнопки быстрых вопросов в Direct", "en": "Ice breaker buttons in Direct"},
+    "reviewer_tag": {"ru": "подключил проверяющий Meta", "en": "connected by a Meta reviewer"},
+    "kb_sample": {"ru": "Вставить пример", "en": "Insert sample"},
     "accounts": {"ru": "Аккаунты", "en": "Accounts"},
     "connect_pages_btn": {"ru": "+ Подключить страницы", "en": "+ Connect Pages"},
     "analysis_link": {"ru": "Анализ переписки", "en": "Conversation analysis"},
@@ -78,6 +88,11 @@ STRINGS: dict[str, dict[str, str]] = {
                      "en": "Sign in with <b>your</b> Facebook account, the one that is an admin of the studios' Pages. In the Meta "
                            "window, select the Pages linked to the studios' Instagram accounts. New accounts start in "
                            "“Statistics only” mode."},
+    "connect_body_reviewer": {"ru": "Войдите своим Facebook и выберите бизнес, Facebook-страницу и привязанный к ней "
+                                    "профессиональный аккаунт Instagram. Затем включите бота на странице аккаунтов.",
+                              "en": "Sign in with your Facebook account and select the business, the Facebook Page and the "
+                                    "Instagram professional account linked to it. Then turn on the assistant on the "
+                                    "Accounts page."},
     "connect_redirect": {"ru": "В настройках Meta (Facebook Login for Business → Settings → Valid OAuth Redirect URIs) должен быть адрес",
                          "en": "Meta settings (Facebook Login for Business → Settings → Valid OAuth Redirect URIs) must include"},
     "back_to_accounts": {"ru": "← к списку аккаунтов", "en": "← back to accounts"},

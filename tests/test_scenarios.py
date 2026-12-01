@@ -575,3 +575,34 @@ async def test_telegram_english_cards(env):
         assert [b["text"] for row in env.tg.sent[-1]["markup"]["inline_keyboard"] for b in row] == ["Send", "Edit", "Take over"]
     finally:
         tg_i18n.LANG = "ru"
+
+
+async def test_unsent_message_cancels_draft_and_notifies(env, settings):
+    settings.approval_mode = True
+    env.claude.queue(msg(text("Prices start at £150.")))
+    await env.client_says("How much is a tattoo?", mid="m_unsend")
+    assert env.db.one("SELECT status FROM drafts")["status"] == "pending"
+    await env.client_says(mid="m_unsend", deleted=True)
+    assert env.db.one("SELECT status FROM drafts")["status"] == "superseded"
+    assert "удалил сообщение" in env.tg.texts()[-1]
+    assert env.ig.sent == []
+
+
+async def test_account_can_reply_without_drafts(env, settings):
+    settings.approval_mode = True
+    env.db.update_account(1, review_drafts=0)
+    env.claude.queue(msg(text("We do colour realism.")))
+    await env.client_says("Which styles?")
+    assert env.ig.sent and env.ig.sent[-1][1].endswith("We do colour realism.")
+    assert env.db.one("SELECT COUNT(*) AS n FROM drafts")["n"] == 0
+
+
+def test_ice_breaker_postback_is_a_tattoo_message():
+    from app.instagram import parse_webhook
+
+    events = parse_webhook({"object": "instagram", "entry": [{"id": "1", "messaging": [{
+        "sender": {"id": "u1"}, "recipient": {"id": "1"}, "timestamp": 1000,
+        "postback": {"mid": "pb1", "title": "How much does a tattoo cost?", "payload": "IB_PRICE"}}]}]})
+    assert len(events) == 1
+    ev = events[0]
+    assert ev.kind == "message" and ev.text == "How much does a tattoo cost?" and ev.from_ad

@@ -60,6 +60,14 @@ def _collect_entry(entry: dict[str, Any], events: list[IncomingEvent]) -> None:
         ts = float(item.get("timestamp", 0)) / 1000.0
         sender = str(item.get("sender", {}).get("id", ""))
         recipient = str(item.get("recipient", {}).get("id", ""))
+        postback = item.get("postback")
+        if not message and postback and postback.get("mid"):
+            # Нажатие кнопки быстрого вопроса (ice breaker): считаем сообщением клиента с текстом кнопки.
+            # Кнопки ведут только к вопросам о тату, поэтому диалог сразу считается тату-запросом.
+            events.append(IncomingEvent("message", client_id=sender, mid=postback["mid"],
+                                        text=postback.get("title", ""), timestamp=ts,
+                                        from_ad=str(postback.get("payload", "")).startswith("IB_")))
+            continue
         if not message and _is_ad(item.get("referral")):
             # Клиент открыл Direct из рекламы, но ещё ничего не написал.
             events.append(IncomingEvent("referral", client_id=sender, mid=f"ref:{sender}:{int(ts)}",
@@ -217,6 +225,28 @@ class InstagramClient:
         except Exception:
             log.warning("could not check conversation history for %s", user_id)
             return None
+
+    async def set_ice_breakers(self, items: list[tuple[str, str]]) -> None:
+        """Кнопки быстрых вопросов в Direct студии (Messenger Profile API, platform=instagram)."""
+        resp = await self.http.post(
+            f"{self.base}/me/messenger_profile",
+            params={"platform": "instagram"},
+            headers={"Authorization": f"Bearer {self._token()}"},
+            json={"platform": "instagram", "ice_breakers": [{
+                "locale": "default",
+                "call_to_actions": [{"question": q, "payload": p} for q, p in items],
+            }]},
+        )
+        self._raise_clean(resp, "Кнопки быстрых вопросов")
+
+    async def clear_ice_breakers(self) -> None:
+        resp = await self.http.request(
+            "DELETE", f"{self.base}/me/messenger_profile",
+            params={"platform": "instagram"},
+            headers={"Authorization": f"Bearer {self._token()}"},
+            json={"fields": ["ice_breakers"], "platform": "instagram"},
+        )
+        self._raise_clean(resp, "Удаление кнопок быстрых вопросов")
 
     async def subscribe_app(self, fields: str | None = None) -> None:
         """Подписывает аккаунт мастера (в режиме facebook: его страницу) на webhook нашего приложения."""

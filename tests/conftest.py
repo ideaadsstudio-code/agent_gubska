@@ -88,6 +88,12 @@ class FakeIG:
     async def get_username(self, user_id: str) -> str | None:
         return self.username
 
+    async def set_ice_breakers(self, items) -> None:
+        self.ice_breakers = list(items)
+
+    async def clear_ice_breakers(self) -> None:
+        self.ice_breakers = []
+
     async def had_messages_before(self, user_id: str, before_ts: float) -> bool | None:
         self.history_checks += 1
         return self.existing_contact

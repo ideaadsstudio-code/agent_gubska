@@ -79,6 +79,7 @@ background:var(--surface);border:1px solid var(--border);border-radius:10px;padd
 input:focus,select:focus,textarea:focus{outline:2px solid color-mix(in srgb,var(--accent) 35%,transparent);
 border-color:var(--accent)}
 textarea{width:100%;min-height:420px;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+label.check{justify-content:flex-end;padding-bottom:10px} label.check span{display:flex;gap:8px;align-items:center;color:var(--text);font-size:14px}
 .grid-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;align-items:end}
 .acc{display:flex;gap:10px 14px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
 .acc>div:nth-child(2){flex:1;min-width:0}
@@ -117,6 +118,8 @@ margin-left:auto;white-space:nowrap}
 
 NAV = (("accounts", "/admin/accounts", "nav_accounts"), ("connect", "/connect", "nav_connect"),
        ("analysis", "/admin/analysis", "nav_analysis"), ("playground", "/playground", "nav_playground"))
+REVIEWER_NAV = ("accounts", "connect")  # проверяющим Meta: только свои аккаунты и подключение
+ADMIN, REVIEWER = "admin", "reviewer"
 
 
 def _doc(lang: str, title: str, header: str, body: str, footer: str = "") -> str:
@@ -125,10 +128,10 @@ def _doc(lang: str, title: str, header: str, body: str, footer: str = "") -> str
             f"<title>{title}</title><style>{CSS}</style></head><body>{header}{body}{footer}</body></html>")
 
 
-def admin_header(request: Request, active: str = "") -> str:
+def admin_header(request: Request, active: str = "", role: str = ADMIN) -> str:
     lg = lang_of(request)
     links = "".join(f'<a href="{href}"{" class=on" if key == active else ""}>{t(lg, label)}</a>'
-                    for key, href, label in NAV)
+                    for key, href, label in NAV if role == ADMIN or key in REVIEWER_NAV)
     return (f'<header class="top"><div class="wrap top-in">'
             f'<a class="logo" href="/admin/accounts"><span class="mark">IA</span>{esc(brand(request))}</a>'
             f'<nav class="nav">{links}</nav>'
@@ -149,10 +152,11 @@ def public_footer(settings: Settings) -> str:
             f'<a href="/privacy">Privacy Policy</a> · <a href="/data-deletion">Data deletion</a></div></footer>')
 
 
-def page(request: Request, title: str, body: str, active: str = "", narrow: bool = False) -> HTMLResponse:
+def page(request: Request, title: str, body: str, active: str = "", narrow: bool = False,
+         role: str = ADMIN) -> HTMLResponse:
     """Страница панели агентства: шапка с разделами, язык, выход."""
     lg = lang_of(request)
-    html = _doc(lg, f"{esc(title)} · {esc(brand(request))}", admin_header(request, active),
+    html = _doc(lg, f"{esc(title)} · {esc(brand(request))}", admin_header(request, active, role),
                 f'<main><div class="wrap{" narrow" if narrow else ""}">{body}</div></main>')
     return remember(request, HTMLResponse(html))
 
@@ -167,38 +171,61 @@ def public_html(settings: Settings, title: str, body: str, narrow: bool = True, 
 
 # ---------------------------------------------------------------------------- вход
 def _key(settings: Settings) -> bytes:
-    return hashlib.sha256(b"ideaads-session:" + settings.admin_token.encode()).digest()
+    secret = f"{settings.admin_token}\0{settings.reviewer_token}".encode()
+    return hashlib.sha256(b"ideaads-session:" + secret).digest()
 
 
-def make_session(settings: Settings, now: float | None = None) -> str:
-    exp = str(int((now or time.time()) + SESSION_TTL))
-    return f"{exp}.{hmac.new(_key(settings), exp.encode(), hashlib.sha256).hexdigest()}"
+def _sign(settings: Settings, payload: str) -> str:
+    return hmac.new(_key(settings), payload.encode(), hashlib.sha256).hexdigest()
+
+
+def make_session(settings: Settings, role: str = ADMIN, now: float | None = None) -> str:
+    payload = f"{role}.{int((now or time.time()) + SESSION_TTL)}"
+    return f"{payload}.{_sign(settings, payload)}"
+
+
+def session_role(settings: Settings, value: str | None, now: float | None = None) -> str | None:
+    if not value or value.count(".") != 2:
+        return None
+    role, exp, sig = value.split(".")
+    if role not in (ADMIN, REVIEWER) or not exp.isdigit() or int(exp) < (now or time.time()):
+        return None
+    if role == ADMIN and not settings.admin_token or role == REVIEWER and not settings.reviewer_token:
+        return None
+    return role if hmac.compare_digest(sig, _sign(settings, f"{role}.{exp}")) else None
 
 
 def session_ok(settings: Settings, value: str | None, now: float | None = None) -> bool:
-    if not settings.admin_token or not value or "." not in value:
-        return False
-    exp, sig = value.split(".", 1)
-    if not exp.isdigit() or int(exp) < (now or time.time()):
-        return False
-    good = hmac.new(_key(settings), exp.encode(), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(sig, good)
+    return session_role(settings, value, now) == ADMIN
 
 
 def token_ok(settings: Settings, token: str | None) -> bool:
     return bool(settings.admin_token and token and hmac.compare_digest(token, settings.admin_token))
 
 
+def password_role(settings: Settings, password: str) -> str | None:
+    if token_ok(settings, password):
+        return ADMIN
+    if settings.reviewer_token and password and hmac.compare_digest(password, settings.reviewer_token):
+        return REVIEWER
+    return None
+
+
+def role_of(request: Request, settings: Settings) -> str | None:
+    return session_role(settings, request.cookies.get(SESSION_COOKIE))
+
+
 def authed(request: Request, settings: Settings) -> bool:
-    return session_ok(settings, request.cookies.get(SESSION_COOKIE))
+    """Вошёл сотрудник агентства (не проверяющий)."""
+    return role_of(request, settings) == ADMIN
 
 
 def _secure(request: Request) -> bool:
     return request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
 
 
-def set_session(request: Request, response: Response, settings: Settings) -> Response:
-    response.set_cookie(SESSION_COOKIE, make_session(settings), max_age=SESSION_TTL, httponly=True,
+def set_session(request: Request, response: Response, settings: Settings, role: str = ADMIN) -> Response:
+    response.set_cookie(SESSION_COOKIE, make_session(settings, role), max_age=SESSION_TTL, httponly=True,
                         samesite="lax", secure=_secure(request), path="/")
     return response
 
@@ -208,21 +235,28 @@ def _clean_url(request: Request) -> str:
     return request.url.path + (f"?{urlencode(params)}" if params else "")
 
 
-def guard(request: Request, settings: Settings) -> Response | None:
+def guard(request: Request, settings: Settings, allow: tuple[str, ...] = (ADMIN,)) -> Response | None:
     """Для страниц (GET). None — можно показывать. Иначе ответ: на вход или на адрес без пароля."""
     token = request.query_params.get("token")
     if token and token_ok(settings, token):
         # Пароль из адреса превращаем в cookie и убираем из адресной строки.
         return remember(request, set_session(request, RedirectResponse(_clean_url(request), status_code=303), settings))
-    if authed(request, settings):
+    role = role_of(request, settings)
+    if role in allow:
         return None
+    if role is not None:
+        return RedirectResponse("/admin/accounts", status_code=303)  # раздел не для этой роли
     return RedirectResponse(f"/login?next={quote(_clean_url(request), safe='')}", status_code=303)
 
 
-def require(request: Request, settings: Settings, token: str | None = None) -> None:
-    """Для действий (POST, API): cookie сессии или пароль, иначе 403."""
-    if authed(request, settings) or token_ok(settings, token or request.query_params.get("token")):
-        return
+def require(request: Request, settings: Settings, token: str | None = None,
+            allow: tuple[str, ...] = (ADMIN,)) -> str:
+    """Для действий (POST, API): cookie сессии нужной роли или пароль агентства, иначе 403. Возвращает роль."""
+    role = role_of(request, settings)
+    if role in allow:
+        return role  # type: ignore[return-value]
+    if token_ok(settings, token or request.query_params.get("token")):
+        return ADMIN
     raise HTTPException(status_code=403)
 
 
@@ -254,15 +288,15 @@ def build_router(settings: Settings) -> APIRouter:
 
     @router.get("/login", response_class=HTMLResponse)
     async def login_form(request: Request, next: str = ""):  # noqa: A002
-        if not settings.admin_token:
+        if not settings.admin_token and not settings.reviewer_token:
             raise HTTPException(status_code=404)
-        if authed(request, settings):
+        if role_of(request, settings):
             return RedirectResponse(_safe_next(next), status_code=303)
         return login_page(request, _safe_next(next))
 
     @router.post("/login", response_class=HTMLResponse)
     async def login(request: Request):
-        if not settings.admin_token:
+        if not settings.admin_token and not settings.reviewer_token:
             raise HTTPException(status_code=404)
         from urllib.parse import parse_qs
 
@@ -275,12 +309,15 @@ def build_router(settings: Settings) -> APIRouter:
         if len(recent) >= MAX_FAILS:
             fails[ip] = recent
             return login_page(request, nxt, t(lg, "login_locked"), status=429)
-        if not token_ok(settings, form.get("password", "")):
+        role = password_role(settings, form.get("password", ""))
+        if role is None:
             recent.append(now)
             fails[ip] = recent
             return login_page(request, nxt, t(lg, "login_wrong"), status=401)
         fails.pop(ip, None)
-        return set_session(request, RedirectResponse(nxt, status_code=303), settings)
+        if role == REVIEWER and not nxt.startswith(("/admin/accounts", "/connect")):
+            nxt = "/admin/accounts"
+        return set_session(request, RedirectResponse(nxt, status_code=303), settings, role)
 
     @router.get("/logout")
     async def logout(request: Request):
