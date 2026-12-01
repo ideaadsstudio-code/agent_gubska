@@ -139,7 +139,9 @@ def create_app(settings: Settings | None = None, service: Service | None = None,
     @app.get("/", response_class=HTMLResponse)
     async def home(request: Request):
         name = esc(settings.bot_name)
-        team = '<a class="btn ghost sm" href="/login">Team sign in</a>' if settings.admin_token else ""
+        team = ('<a class="btn ghost sm" href="/login">Team sign in</a>'
+                if settings.admin_token or settings.reviewer_token else "")
+        email = esc(settings.privacy_contact) if settings.privacy_contact else ""
         features = (
             ("Replies from the studio's own information",
              "Prices, styles and booking rules come from each studio's knowledge base. Nothing is invented."),
@@ -149,11 +151,57 @@ def create_app(settings: Settings | None = None, service: Service | None = None,
              "Clients always know they are talking to an AI assistant and can write “human” at any time."),
         )
         cards = "".join(f'<div class="card"><h3>{a}</h3><p class="muted" style="margin:0">{b}</p></div>' for a, b in features)
+        steps = (
+            ("Connect",
+             "The studio shares its Facebook Page with our agency. Our team connects the Page and its linked Instagram "
+             "professional account with Facebook Login for Business."),
+            ("Set up",
+             "The studio’s prices, styles and booking rules go into its knowledge base. The studio chooses whether staff "
+             "review every reply first or the assistant answers right away."),
+            ("A client writes",
+             "When someone sends the studio a Direct message about a tattoo, the assistant answers from the studio’s "
+             "information, in the client’s language, within the 24-hour messaging window."),
+            ("People decide",
+             "Drafts, booking requests and requests for a person arrive in the studio’s private Telegram group. Staff "
+             "can send, edit or take over; a reply from staff in Instagram pauses the assistant."),
+            ("Booking",
+             "When the client is ready, the assistant collects the idea, size, placement, style, references and "
+             "preferred dates and passes them to the team. Dates, deposits and payments are always handled by people."),
+        )
+        steps_html = "".join(f"<li><h3>{a}</h3><p>{b}</p></li>" for a, b in steps)
+        faq = (
+            ("Does the assistant pretend to be a person?",
+             "No. It says that it is the studio’s AI assistant at the start of a conversation, after a pause of more "
+             "than 24 hours and when staff hand a conversation back. Writing “human” brings in a person right away, "
+             "and the assistant stops replying in that conversation."),
+            ("Will it message people who have not written to the studio?",
+             "No. It replies only to messages that clients send, within 24 hours. It never sends the first message, "
+             "never sends promotional or bulk messages and does not use message tags."),
+            ("What if a message is not about tattoos?",
+             "Personal or unrelated conversations are left to the artist: the assistant does not reply and their "
+             "content is not stored. Conversations the artist started and contacts marked as personal are never touched."),
+            ("Can it confirm a booking or take a payment?",
+             "No. It names prices only as ranges from the studio’s information and does not confirm bookings. It never "
+             "asks for card numbers or identity documents and does not give medical advice."),
+            ("What data is stored, and for how long?",
+             "Messages and images from tattoo conversations, for up to 90 days. If a client unsends a message, we delete "
+             "it at once. Data is not sold, not used for advertising and not used to train AI models. "
+             "See the <a href=\"/privacy\">Privacy Policy</a>."),
+            ("How can a studio disconnect or delete its data?",
+             "Remove the app in Facebook or Meta Business Suite settings and let us know; we delete the studio’s data "
+             "within 30 days. See <a href=\"/data-deletion\">how to delete your data</a>."),
+            ("Who can use " + name + "?",
+             "Tattoo studios that work with " + esc(settings.trade_name or settings.legal_name) + ". There is no public "
+             "sign-up" + (f"; to ask about it, email <a href=\"mailto:{email}\">{email}</a>." if email else ".")),
+        )
+        faq_html = "".join(f"<details><summary>{q}</summary><p>{a}</p></details>" for q, a in faq)
         return ui.public_html(settings, name, f"""<section class="hero">
 <h1>An AI assistant for tattoo studios’ Instagram Direct</h1>
 <p>{name} helps tattoo studios answer questions about their services, collects booking requests and passes them to the
 studio’s team. Built by {esc(settings.trade_name or settings.legal_name)}.</p></section>
-<div class="features">{cards}</div>""", narrow=False, header_right=team)
+<div class="features">{cards}</div>
+<section class="section"><h2>How it works</h2><ol class="steps">{steps_html}</ol></section>
+<section class="section faq"><h2>FAQ</h2>{faq_html}</section>""", narrow=False, header_right=team)
 
     def operator_block() -> str:
         """Кто оператор сервиса: те же данные, что в верификации бизнес-портфолио Meta."""

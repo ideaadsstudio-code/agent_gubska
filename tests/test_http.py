@@ -204,7 +204,9 @@ def test_legal_pages_name_the_service(env):
     env.settings.legal_name, env.settings.trade_name = "Example Ltd", ""
     assert "operated by Example Ltd" in client.get("/privacy").text
     assert "IdeAAds" in client.get("/data-deletion").text
-    assert "Team sign in" not in client.get("/").text  # без пароля панели входа нет
+    home = client.get("/").text
+    assert "Team sign in" not in home  # без пароля панели входа нет
+    assert "How it works" in home and "<details>" in home and "never sends the first message" in home
     home = client.get("/")
     assert home.status_code == 200 and "/privacy" in home.text
 
