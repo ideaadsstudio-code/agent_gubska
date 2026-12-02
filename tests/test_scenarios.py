@@ -152,7 +152,7 @@ async def test_booking_tool_creates_card_with_references(env):
     await env.client_says(attachments=[{"type": "image", "payload": {"url": "https://cdn.example/ref.jpg"}}])
     card = env.tg.sent[-1]["text"]
     assert "Заявка на запись" in card and "forearm" in card and "next weekend" in card
-    assert "https://cdn.example/ref.jpg" in card
+    assert "cdn.example" not in card  # временные ссылки Meta в карточку не попадают
     assert f"confirm:{env.conv().id}" in env.tg.buttons(-1)
     assert env.conv().status == "manager"
     row = env.db.one("SELECT data FROM bookings")

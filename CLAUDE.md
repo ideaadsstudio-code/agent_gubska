@@ -67,7 +67,7 @@ ANTHROPIC_API_KEY, IG_APP_SECRET (App secret приложения ideaads), IG_A
 - Автовозврат бота после молчания менеджера: только по кнопке или через 24 ч (не решено).
 
 ## Статус
-Скелет готов (см. README.md): webhook, ядро агента, адаптеры Instagram и Telegram, SQLite, режим одобрения, фото-референсы через Files API, фильтр «только тату», тестовый чат /playground, анализ переписки /admin/analysis, обучение на ответах менеджера, мультиаккаунт (/connect, /admin/accounts), конфиг Railway, 175 тестов (`python -m pytest`).
+Скелет готов (см. README.md): webhook, ядро агента, адаптеры Instagram и Telegram, SQLite, режим одобрения, фото-референсы через Files API, фильтр «только тату», тестовый чат /playground, анализ переписки /admin/analysis, обучение на ответах менеджера, мультиаккаунт (/connect, /admin/accounts), конфиг Railway, 174 теста (`python -m pytest`).
 История диалога для модели только дописывается: не менять system, tools и прошлые сообщения, события между ходами передавать заметками.
 
 ## Следующий шаг
