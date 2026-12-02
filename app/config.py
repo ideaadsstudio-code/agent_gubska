@@ -101,7 +101,7 @@ class Settings:
     public_url: str = ""  # https://<домен>; на Railway берётся из RAILWAY_PUBLIC_DOMAIN
     playground_token: str = ""  # пароль тестового чата /playground; пусто: страница выключена
     admin_token: str = ""  # пароль служебных страниц; пусто: используется PLAYGROUND_TOKEN
-    privacy_contact: str = ""
+    privacy_contact: str = "info@ideaads.biz"  # контакт в политике, на главной и на /data-deletion
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -146,7 +146,7 @@ class Settings:
             if os.getenv(env, "").strip():
                 setattr(s, field, os.environ[env].strip())
         s.telegram_lang = "en" if os.getenv("TELEGRAM_LANG", "ru").strip().lower() == "en" else "ru"
-        s.privacy_contact = os.getenv("PRIVACY_CONTACT", "")
+        s.privacy_contact = os.getenv("PRIVACY_CONTACT", "").strip() or s.privacy_contact
         s.public_url = os.getenv("PUBLIC_URL", "")
         if not s.public_url and os.getenv("RAILWAY_PUBLIC_DOMAIN"):
             s.public_url = f"https://{os.environ['RAILWAY_PUBLIC_DOMAIN']}"

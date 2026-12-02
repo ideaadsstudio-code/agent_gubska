@@ -29,7 +29,7 @@ from .telegram import TelegramClient, esc
 
 log = logging.getLogger(__name__)
 
-POLICY_DATE = "1 December 2026"  # менять при каждой правке текста политики
+POLICY_DATE = "2 December 2026"  # менять при каждой правке текста политики
 
 
 def build_service(settings: Settings) -> Service:
