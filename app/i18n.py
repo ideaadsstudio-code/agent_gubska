@@ -48,6 +48,13 @@ STRINGS: dict[str, dict[str, str]] = {
     "replies_auto": {"ru": "Отправлять сразу", "en": "Send automatically"},
     "ice_breakers": {"ru": "Кнопки быстрых вопросов в Direct", "en": "Ice breaker buttons in Direct"},
     "reviewer_tag": {"ru": "подключил проверяющий Meta", "en": "connected by a Meta reviewer"},
+    "disconnect": {"ru": "Отключить", "en": "Disconnect"},
+    "disconnect_confirm": {"ru": "Отключить {label}? Бот перестанет получать сообщения, а переписка, статистика и "
+                                 "настройки этой страницы будут удалены. Подключить снова можно через «Подключение».",
+                           "en": "Disconnect {label}? The assistant will stop receiving messages, and this Page's "
+                                 "conversations, statistics and settings will be deleted. You can connect it again later."},
+    "disconnect_main": {"ru": "Основной аккаунт отключается только через настройки сервера.",
+                        "en": "The main account can only be disconnected in the server settings."},
     "kb_sample": {"ru": "Вставить пример", "en": "Insert sample"},
     "accounts": {"ru": "Аккаунты", "en": "Accounts"},
     "connect_pages_btn": {"ru": "+ Подключить страницы", "en": "+ Connect Pages"},

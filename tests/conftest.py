@@ -94,6 +94,9 @@ class FakeIG:
     async def clear_ice_breakers(self) -> None:
         self.ice_breakers = []
 
+    async def unsubscribe_app(self) -> None:
+        self.unsubscribed = True
+
     async def had_messages_before(self, user_id: str, before_ts: float) -> bool | None:
         self.history_checks += 1
         return self.existing_contact

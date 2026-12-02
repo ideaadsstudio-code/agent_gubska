@@ -238,3 +238,25 @@ def test_page_without_instagram_explains_what_to_select(env, settings, monkeypat
         page = c.get("/connect/callback", params={"state": state, "code": "ok", "lang": "en"}).text
     assert "Instagram не подключён" in page or "No Instagram account connected" in page
     assert any("подключено 0" in t for t in env.tg.texts())
+
+
+def test_disconnect_account_deletes_its_data(env, settings, monkeypatch):
+    app, _, igs = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        state = start_state(c)
+        c.get("/connect/callback", params={"state": state, "code": "ok"})
+        acc = env.db.account_by_ig("9100")
+        conv = env.db.get_or_create_conversation("client1", acc.id)
+        env.db.add_message(conv.id, "client", "hi")
+        env.db.log_activity(acc.id, "client1", "client")
+        page = c.get("/admin/accounts").text
+        assert f"/admin/accounts/{acc.id}/disconnect" in page and "/admin/accounts/1/disconnect" not in page
+        r = c.post(f"/admin/accounts/{acc.id}/disconnect", follow_redirects=False)
+        assert r.status_code == 303
+        assert c.post("/admin/accounts/1/disconnect").status_code == 400
+    assert env.db.get_account(acc.id) is None
+    assert env.db.one("SELECT COUNT(*) AS n FROM conversations WHERE account_id = ?", (acc.id,))["n"] == 0
+    assert env.db.one("SELECT COUNT(*) AS n FROM activity WHERE account_id = ?", (acc.id,))["n"] == 0
+    assert getattr(igs[acc.id], "unsubscribed", False)
+    assert env.service._resolve_account("9100") is None
+    assert any("отключён" in t for t in env.tg.texts())

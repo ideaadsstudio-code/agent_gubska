@@ -71,7 +71,10 @@ cursor:pointer;text-decoration:none;line-height:1.3}
 .btn:hover,button:hover{filter:brightness(1.06);text-decoration:none}
 .btn.ghost,button.ghost{background:transparent;color:var(--text);border-color:var(--border)}
 .btn.ghost:hover,button.ghost:hover{background:var(--surface-2)}
-.btn.sm{padding:6px 11px;font-size:13px;border-radius:9px}
+.btn.sm,button.sm{padding:6px 11px;font-size:13px;border-radius:9px}
+button.danger,.btn.danger{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,transparent)}
+.row-between{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+.row-between form{margin:0}
 .btn.fb{background:#1877f2;color:#fff}
 label{display:flex;flex-direction:column;gap:5px;font-size:13px;color:var(--muted);font-weight:500}
 input[type=text],input[type=password],input[type=number],select,textarea{font:inherit;font-size:15px;color:var(--text);

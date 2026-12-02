@@ -147,6 +147,8 @@ class Service:
         acc = self.db.account_by_ig(ig_id) if ig_id else None
         if acc:
             return acc
+        if ig_id and self.db.kv_get(f"disconnected_ig:{ig_id}"):
+            return None  # аккаунт отключён: его события никуда не направляем
         default = self.db.get_account(1)
         # Пока у аккаунта 1 не записан Instagram ID (до первого запуска с токеном), всё неизвестное — его.
         if default and not default.ig_id:
@@ -1153,6 +1155,35 @@ class Service:
         for acc in self.db.list_accounts():
             if acc.id != 1 and acc.page_token and acc.mode != "off":
                 await self.subscribe_account(acc)
+
+    async def disconnect_account(self, acc: Account) -> None:
+        """Отключение студии: отписка от webhook, удаление кнопок и всех данных аккаунта. Аккаунт 1 не отключается."""
+        if acc.id == 1:
+            raise ValueError("account 1 cannot be disconnected")
+        token = _current_account.set(acc.id)
+        try:
+            if acc.page_token:
+                if acc.ice_breakers:
+                    try:
+                        await self.ig.clear_ice_breakers()
+                    except Exception:
+                        log.warning("account %s: ice breakers not cleared", acc.id, exc_info=True)
+                try:
+                    await self.ig.unsubscribe_app()
+                except Exception:
+                    log.warning("account %s: webhook unsubscribe failed", acc.id, exc_info=True)
+            for row in self.db.all("SELECT id FROM conversations WHERE account_id = ?", (acc.id,)):
+                await self.forget_conversation(row["id"])  # сообщения, фото, черновики, заявки, примеры обучения
+        finally:
+            _current_account.reset(token)
+        self.db.execute("DELETE FROM activity WHERE account_id = ?", (acc.id,))
+        self.db.execute("DELETE FROM learned_rules WHERE account_id = ?", (acc.id,))
+        self.db.execute("DELETE FROM personal_contacts WHERE key LIKE ?", (f"{acc.id}:%",))
+        self.db.execute("DELETE FROM accounts WHERE id = ?", (acc.id,))
+        if acc.ig_id:
+            self.db.kv_set(f"disconnected_ig:{acc.ig_id}", str(self.clock()))
+        log.info("account #%s disconnected, data deleted", acc.id)
+        await self.notice(tr("🔌 {label} отключён, данные удалены.", label=esc(acc.label)))
 
     async def apply_ice_breakers(self, acc: Account) -> bool:
         """Кнопки быстрых вопросов в Direct студии: включены и бот отвечает — ставим, иначе убираем."""

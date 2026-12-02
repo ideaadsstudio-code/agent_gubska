@@ -308,6 +308,7 @@ class Database:
         """Подключение страницы: обновляет найденный аккаунт (по странице или Instagram) или создаёт новый.
         Возвращает (аккаунт, создан ли новый)."""
         with self._lock:
+            self.execute("DELETE FROM kv WHERE key = ?", (f"disconnected_ig:{ig_id}",))  # подключили снова
             row = self.one("SELECT id FROM accounts WHERE page_id = ? OR ig_id = ?", (page_id, ig_id))
             if row:
                 self.update_account(row["id"], page_id=page_id, page_name=page_name, ig_id=ig_id,

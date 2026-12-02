@@ -248,6 +248,12 @@ class InstagramClient:
         )
         self._raise_clean(resp, "Удаление кнопок быстрых вопросов")
 
+    async def unsubscribe_app(self) -> None:
+        """Отписывает страницу от webhook нашего приложения (при отключении аккаунта)."""
+        resp = await self.http.request("DELETE", f"{self.base}/me/subscribed_apps",
+                                       headers={"Authorization": f"Bearer {self._token()}"})
+        self._raise_clean(resp, "Отписка от webhook")
+
     async def subscribe_app(self, fields: str | None = None) -> None:
         """Подписывает аккаунт мастера (в режиме facebook: его страницу) на webhook нашего приложения."""
         if fields is None:

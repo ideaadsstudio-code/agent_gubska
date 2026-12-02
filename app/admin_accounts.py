@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 import logging
 import secrets
@@ -240,6 +241,11 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
             tg_field = "" if role == ui.REVIEWER else (
                 f"<label>{t(lg, 'tg_group')}<input type='text' name='telegram_chat_id' value='{esc(group)}' "
                 f"placeholder='{t(lg, 'tg_placeholder')}'></label>")
+            confirm_text = json.dumps(t(lg, "disconnect_confirm", label=acc.label)).replace("</", "<\\/")
+            disconnect = "" if acc.id == 1 else (
+                f"<form method='post' action='/admin/accounts/{acc.id}/disconnect' "
+                f"onsubmit='return confirm({html.escape(confirm_text, quote=True)})'><button type='submit' class='ghost danger sm'>"
+                f"{t(lg, 'disconnect')}</button></form>")
             reviewer_tag = f" · <span class='warn'>{t(lg, 'reviewer_tag')}</span>" if acc.is_reviewer and role == ui.ADMIN else ""
             cards.append(f"""<div class="card">
 <div class="acc"><div class="avatar">{initial}</div><div><div class="acc-name">{esc(label)}</div>
@@ -255,7 +261,8 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
 <label class="check"><span><input type="checkbox" name="ice_breakers" value="1"{' checked' if acc.ice_breakers else ''}> {t(lg, 'ice_breakers')}</span></label>
 <div><button type="submit">{t(lg, 'save')}</button></div>
 </form>
-<p class="small" style="margin:14px 0 0">{t(lg, 'kb')}: {kb_state} · <a href="/admin/accounts/{acc.id}/kb">{t(lg, 'edit')}</a></p>
+<div class="row-between"><p class="small" style="margin:0">{t(lg, 'kb')}: {kb_state} · <a href="/admin/accounts/{acc.id}/kb">{t(lg, 'edit')}</a></p>
+{disconnect}</div>
 {warn}</div>""")
         empty = t(lg, "no_accounts_reviewer" if role == ui.REVIEWER else "no_accounts")
         sub = t(lg, "accounts_sub_reviewer" if role == ui.REVIEWER else "accounts_sub")
@@ -293,6 +300,18 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
         if new.page_token and (new.ice_breakers != acc.ice_breakers or
                                (new.ice_breakers and (new.mode == "bot") != (acc.mode == "bot"))):
             await service.apply_ice_breakers(new)
+        return RedirectResponse("/admin/accounts", status_code=303)
+
+    @router.post("/admin/accounts/{account_id}/disconnect")
+    async def disconnect(account_id: int, request: Request):
+        role = ui.require(request, settings, allow=BOTH)
+        acc = db.get_account(account_id)
+        if not visible(acc, role):
+            raise HTTPException(status_code=404)
+        assert acc
+        if acc.id == 1:
+            raise HTTPException(status_code=400, detail=t(lang_of(request), "disconnect_main"))
+        await service.disconnect_account(acc)
         return RedirectResponse("/admin/accounts", status_code=303)
 
     @router.get("/admin/accounts/{account_id}/kb", response_class=HTMLResponse)
