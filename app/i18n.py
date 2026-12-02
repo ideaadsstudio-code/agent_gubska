@@ -97,16 +97,22 @@ STRINGS: dict[str, dict[str, str]] = {
     "bad_chat": {"ru": "Telegram ID — это число вида -100…", "en": "A Telegram ID is a number like -100…"},
     # подключение
     "connect_title": {"ru": "Подключить страницы студий", "en": "Connect studio Pages"},
-    "connect_body": {"ru": "Войдите <b>своим</b> Facebook — тем, который администратор страниц студий. В окне Meta отметьте "
-                           "страницы, к которым привязаны Instagram студий. Новые аккаунты включатся в режиме «Только статистика».",
+    "connect_body": {"ru": "Войдите <b>своим</b> Facebook — тем, который администратор страниц студий. В окне Meta выберите "
+                           "бизнес студии, её Facebook-страницу и привязанный Instagram. Meta попросит явно разрешить "
+                           "приложению управлять этими ресурсами бизнеса: без этого разрешения подключить студию нельзя. "
+                           "Новые аккаунты включатся в режиме «Только статистика».",
                      "en": "Sign in with <b>your</b> Facebook account, the one that is an admin of the studios' Pages. In the Meta "
-                           "window, select the Pages linked to the studios' Instagram accounts. New accounts start in "
-                           "“Statistics only” mode."},
+                           "window, select the studio's business, its Facebook Page and the linked Instagram account. Meta "
+                           "will ask you to explicitly allow the app to manage these business assets; the studio cannot be "
+                           "connected without this permission. New accounts start in “Statistics only” mode."},
     "connect_body_reviewer": {"ru": "Войдите своим Facebook и выберите бизнес, Facebook-страницу и привязанный к ней "
-                                    "профессиональный аккаунт Instagram. Затем включите бота на странице аккаунтов.",
+                                    "профессиональный аккаунт Instagram. Meta попросит явно разрешить приложению управлять "
+                                    "этими ресурсами бизнеса: без этого разрешения подключить страницу нельзя. "
+                                    "Затем включите бота на странице аккаунтов.",
                               "en": "Sign in with your Facebook account and select the business, the Facebook Page and the "
-                                    "Instagram professional account linked to it. Then turn on the assistant on the "
-                                    "Accounts page."},
+                                    "Instagram professional account linked to it. Meta will ask you to explicitly allow the "
+                                    "app to manage these business assets; the Page cannot be connected without this "
+                                    "permission. Then turn on the assistant on the Accounts page."},
     "connect_redirect": {"ru": "В настройках Meta (Facebook Login for Business → Settings → Valid OAuth Redirect URIs) должен быть адрес",
                          "en": "Meta settings (Facebook Login for Business → Settings → Valid OAuth Redirect URIs) must include"},
     "back_to_accounts": {"ru": "← к списку аккаунтов", "en": "← back to accounts"},
