@@ -263,14 +263,18 @@ class Service:
                 if a.get("type") != "image" or not a.get("url") or "file_id" in a or a.get("failed"):
                     continue
                 try:
-                    file_id = await self.images.ingest(a["url"], f"ref_{r['conversation_id']}_{r['id']}_{i}")
+                    got = await self.images.ingest_ref(a["url"], f"ref_{r['conversation_id']}_{r['id']}_{i}")
                 except Exception:
                     log.exception("image ingest failed")
-                    file_id = None
-                if file_id:
-                    a["file_id"] = file_id
+                    got = None
+                if got:
+                    a["file_id"] = got["file_id"]
+                    if got.get("path"):
+                        a["path"] = got["path"]
                 else:
                     a["failed"] = True
+                # Ссылка Meta (CDN) временная, хранить и показывать её нельзя: дальше работаем с копией.
+                a.pop("url", None)
                 changed = True
             if changed:
                 self.db.execute(
@@ -389,6 +393,7 @@ class Service:
         self.db.execute("DELETE FROM messages WHERE id = ?", (row["id"],))
         file_ids = self._file_ids([row])
         await self._delete_files(file_ids)
+        self._delete_media([row])
         self._redact(row["conversation_id"], file_ids, [row["text"]] if row["text"] else [])
         cid = row["conversation_id"]
         # Черновик мог быть ответом на удалённое сообщение: он больше не отправится.
@@ -398,6 +403,20 @@ class Service:
         if conv:
             await self._tg_send(tr("🗑 {who} удалил сообщение. Мы удалили его у себя, бот его больше не учитывает.",
                                    who=self._who(conv)))
+
+    @staticmethod
+    def _media_paths(rows) -> list[str]:
+        return [a["path"] for r in rows for a in json.loads(r["attachments"] or "[]") if a.get("path")]
+
+    def _delete_media(self, rows) -> None:
+        """Локальные копии фото удаляются вместе с сообщением, диалогом или по сроку хранения."""
+        for path in self._media_paths(rows):
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                log.exception("could not delete %s", path)
 
     @staticmethod
     def _file_ids(rows) -> set[str]:
@@ -642,9 +661,9 @@ class Service:
     async def create_booking(self, conversation_id: int, data: dict[str, Any]) -> None:
         conv = self.db.get_conversation(conversation_id)
         assert conv
-        refs = [a["url"] for r in self.db.all(
-            "SELECT attachments FROM messages WHERE conversation_id = ? AND author = 'client'", (conversation_id,)
-        ) for a in json.loads(r["attachments"] or "[]") if a.get("url")]
+        refs = [p for p in self._media_paths(self.db.all(
+            "SELECT attachments FROM messages WHERE conversation_id = ? AND author = 'client' ORDER BY created_at, id",
+            (conversation_id,))) if os.path.exists(p)][-10:]
         self.db.execute(
             "INSERT INTO bookings(conversation_id, data, created_at) VALUES (?, ?, ?)",
             (conversation_id, json.dumps(data, ensure_ascii=False), self.clock()),
@@ -655,12 +674,16 @@ class Service:
             ("Референсы", "references"), ("Даты", "preferred_dates"), ("Имя", "client_name"), ("Заметки", "notes"),
         ]
         body = "\n".join(f"<b>{tr(label)}:</b> {esc(data.get(key, 'unknown'))}" for label, key in fields)
-        links = "\n".join(f'<a href="{esc(u)}">{tr("референс {n}", n=i + 1)}</a>' for i, u in enumerate(refs[-10:]))
         text = (tr("📝 <b>Заявка на запись</b>") + "\n" + tr("Клиент: {who}, диалог #{id}", who=self._who(conv), id=conv.id)
                 + f"\n\n{body}")
-        if links:
-            text += f"\n\n{links}"
+        if refs:
+            text += "\n\n" + tr("📎 Фото-референсы клиента: {n} (ниже)", n=len(refs))
         await self._tg_send(text, conversation_buttons(conversation_id, with_confirm=True))
+        if refs:
+            try:
+                await self.tg.send_photos(refs, tr("Референсы для заявки, диалог #{id}", id=conv.id))
+            except Exception:
+                log.exception("dialog #%s: reference photos not sent to telegram", conversation_id)
 
     # ------------------------------------------------------------------ доставка
     async def deliver(self, conversation_id: int, text: str) -> None:
@@ -961,6 +984,7 @@ class Service:
     async def forget_conversation(self, conversation_id: int) -> None:
         rows = self.db.all("SELECT attachments FROM messages WHERE conversation_id = ?", (conversation_id,))
         await self._delete_files(self._file_ids(rows))
+        self._delete_media(rows)
         self.db.execute("DELETE FROM conversations WHERE id = ?", (conversation_id,))
 
     # ------------------------------------------------------------------ расход и алерты
@@ -1091,6 +1115,7 @@ class Service:
             "(SELECT id FROM conversations WHERE COALESCE(last_activity_at, created_at) < ?)", (cutoff, cutoff)
         )
         await self._delete_files(self._file_ids(old_rows))
+        self._delete_media(old_rows)
         for cid in {r["conversation_id"] for r in old_rows} - old_convs:
             # Активный диалог: старые картинки убираются из истории, иначе запрос сослался бы на удалённый файл.
             self._redact(cid, self._file_ids([r for r in old_rows if r["conversation_id"] == cid]), [])

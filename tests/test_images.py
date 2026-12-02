@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 
 import httpx2 as httpx
 
@@ -81,12 +82,27 @@ async def test_purge_deletes_files_and_redacts_active_conversation(ienv):
     assert "file_1" not in json.dumps(ienv.conv().llm_history)
 
 
-async def test_booking_card_still_has_reference_links(ienv):
+async def test_booking_sends_reference_photos_not_cdn_links(ienv, tmp_path):
+    ienv.images.media_dir = str(tmp_path)
     booking = dict.fromkeys(["idea", "size", "placement", "style", "references", "preferred_dates", "client_name", "notes"], "x")
     from conftest import tool
     ienv.claude.queue(msg(tool("create_booking_request", booking), stop="tool_use"), msg(text("Done")))
     await ienv.client_says("Book this", attachments=image("https://cdn.example/ref9.jpg"))
-    assert "https://cdn.example/ref9.jpg" in ienv.tg.sent[-1]["text"]
+    texts = " ".join(ienv.tg.texts())
+    assert "cdn.example" not in texts and "Фото-референсы клиента: 1" in texts
+    assert len(ienv.tg.photos) == 1 and ienv.tg.photos[0][0].endswith(".jpg")
+    stored = json.loads(ienv.db.one("SELECT attachments FROM messages WHERE author = 'client'")["attachments"])
+    assert "url" not in stored[0] and stored[0]["path"]  # ссылку Meta не храним
+
+
+async def test_local_photo_deleted_with_message(ienv, tmp_path):
+    ienv.images.media_dir = str(tmp_path)
+    ienv.claude.queue(msg(text("Nice")))
+    await ienv.client_says(attachments=image(), mid="img_del")
+    path = json.loads(ienv.db.one("SELECT attachments FROM messages WHERE mid = 'img_del'")["attachments"])[0]["path"]
+    assert os.path.exists(path)
+    await ienv.client_says(mid="img_del", deleted=True)
+    assert not os.path.exists(path)
 
 
 class FakeFiles:
@@ -119,3 +135,24 @@ async def test_image_store_download_and_upload():
     assert call["file"] == ("ref", b"\xff\xd8jpeg", "image/jpeg")
     assert call["expires_in_seconds"] == 90 * 86400
     assert await store.ingest("https://cdn.example/page", "ref") is None
+
+
+async def test_telegram_send_photos_multipart(tmp_path):
+    from app.telegram import TelegramClient
+
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path.rsplit("/", 1)[-1], request.headers.get("content-type", "")))
+        return httpx.Response(200, json={"ok": True, "result": []})
+
+    paths = []
+    for i in range(2):
+        p = tmp_path / f"r{i}.jpg"
+        p.write_bytes(b"\xff\xd8")
+        paths.append(str(p))
+    tg = TelegramClient("t", "-1", http=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    await tg.send_photos(paths[:1], "one")
+    await tg.send_photos(paths, "two")
+    assert [m for m, _ in seen] == ["sendPhoto", "sendMediaGroup"]
+    assert all(ct.startswith("multipart/form-data") for _, ct in seen)

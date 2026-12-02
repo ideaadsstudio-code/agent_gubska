@@ -32,6 +32,8 @@ EN: dict[str, str] = {
     "📝 <b>Заявка на запись</b>": "📝 <b>Booking request</b>",
     "Идея": "Idea", "Размер": "Size", "Место": "Placement", "Стиль": "Style", "Референсы": "References",
     "Даты": "Dates", "Имя": "Name", "Заметки": "Notes", "референс {n}": "reference {n}",
+    "📎 Фото-референсы клиента: {n} (ниже)": "📎 Client's reference photos: {n} (below)",
+    "Референсы для заявки, диалог #{id}": "References for the booking request, conversation #{id}",
     "🔕 Сообщение от {who}: бот не отвечает ({reason}). Ответьте в Instagram сами или отдайте диалог боту.":
         "🔕 Message from {who}: the assistant is not replying ({reason}). Reply in Instagram yourself or hand "
         "the conversation to the assistant.",

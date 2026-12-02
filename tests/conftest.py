@@ -5,6 +5,7 @@ import hashlib
 import hmac
 import itertools
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -124,6 +125,9 @@ class FakeTG:
 
     async def answer_callback(self, callback_id: str, text: str = "") -> None:
         self.answers.append(text)
+
+    async def send_photos(self, paths: list[str], caption: str = "") -> None:
+        self.photos = getattr(self, "photos", []) + [list(paths)]
 
     async def set_profile(self, name: str, description: str, short_description: str) -> list[str]:
         self.profile = (name, description, short_description)
@@ -255,11 +259,20 @@ class FakeImages:
         self._ids = itertools.count(1)
 
     async def ingest(self, url: str, name: str) -> str | None:
+        got = await self.ingest_ref(url, name)
+        return got["file_id"] if got else None
+
+    async def ingest_ref(self, url: str, name: str) -> dict | None:
         if url in self.fail_urls:
             raise RuntimeError("cdn 404")
         file_id = f"file_{next(self._ids)}"
         self.uploaded.append(file_id)
-        return file_id
+        path = None
+        if getattr(self, "media_dir", None):
+            path = os.path.join(self.media_dir, f"{name}.jpg")
+            with open(path, "wb") as f:
+                f.write(b"\xff\xd8jpeg")
+        return {"file_id": file_id, "path": path}
 
     async def delete(self, file_id: str) -> None:
         self.deleted.append(file_id)

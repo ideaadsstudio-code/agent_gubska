@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+import os
 from typing import Any
 
 import anthropic
@@ -19,8 +20,10 @@ MAX_BYTES = 5 * 1024 * 1024  # лимит Claude API на одну картин�
 
 
 class ImageStore:
-    def __init__(self, client: Any, retention_days: int, http: httpx.AsyncClient | None = None):
+    def __init__(self, client: Any, retention_days: int, http: httpx.AsyncClient | None = None,
+                 media_dir: str | None = None):
         self.client = client
+        self.media_dir = media_dir  # локальные копии референсов (для карточек в Telegram), удаляются вместе с диалогом
         self.expires_in = retention_days * 86400
         self.http = http or httpx.AsyncClient(timeout=30.0, follow_redirects=True)
 
@@ -46,13 +49,27 @@ class ImageStore:
             meta = await self.client.files.upload(file=file)
         return meta.id
 
-    async def ingest(self, url: str, name: str) -> str | None:
-        """Возвращает file_id или None, если картинку не удалось получить."""
+    async def ingest_ref(self, url: str, name: str) -> dict[str, Any] | None:
+        """Скачивает картинку по ссылке Meta (она временная и её нельзя хранить), загружает в Files API
+        и сохраняет локальную копию. Возвращает {"file_id", "path"} или None."""
         got = await self.download(url)
         if not got:
             return None
         data, mime = got
-        return await self.upload(data, mime, name)
+        file_id = await self.upload(data, mime, name)
+        path = None
+        if self.media_dir:
+            os.makedirs(self.media_dir, exist_ok=True)
+            ext = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp"}[mime]
+            path = os.path.join(self.media_dir, f"{name}.{ext}")
+            with open(path, "wb") as f:
+                f.write(data)
+        return {"file_id": file_id, "path": path}
+
+    async def ingest(self, url: str, name: str) -> str | None:
+        """Возвращает file_id или None, если картинку не удалось получить."""
+        got = await self.ingest_ref(url, name)
+        return got["file_id"] if got else None
 
     async def delete(self, file_id: str) -> None:
         try:

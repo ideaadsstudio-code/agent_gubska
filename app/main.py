@@ -7,6 +7,7 @@ import contextlib
 import hmac
 import json
 import logging
+import os
 
 import anthropic
 from fastapi import FastAPI, HTTPException, Request
@@ -56,7 +57,8 @@ def build_service(settings: Settings) -> Service:
 
     def tg_factory(chat_id: str):
         return TelegramClient(settings.telegram_bot_token, chat_id, http=tg.http)
-    images = ImageStore(client, settings.retention_days) if settings.attach_images else None
+    media_dir = os.path.join(os.path.dirname(os.path.abspath(settings.db_path)), "media")
+    images = ImageStore(client, settings.retention_days, media_dir=media_dir) if settings.attach_images else None
     classifier = TopicClassifier(client, settings.classifier_model) if settings.topic_filter else None
     service = Service(settings, db, agent, ig, tg, images=images, classifier=classifier,
                       ig_factory=ig_factory, tg_factory=tg_factory, prompt_template=load_prompt_template(settings))

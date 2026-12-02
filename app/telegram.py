@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import html
 import logging
+import os
+import json
 from typing import Any
 
 import httpx2 as httpx
@@ -61,6 +63,27 @@ class TelegramClient:
             payload["reply_markup"] = {"force_reply": True, "selective": True}
         result = await self._call("sendMessage", payload)
         return int(result.get("message_id", 0))
+
+    async def send_photos(self, paths: list[str], caption: str = "") -> None:
+        """Фото-референсы клиента в группу студии: сами файлы, а не временные ссылки Meta (до 10 за раз)."""
+        paths = paths[:10]
+        if not paths:
+            return
+        files = {f"p{i}": (os.path.basename(p), open(p, "rb").read()) for i, p in enumerate(paths)}
+        if len(paths) == 1:
+            data = {"chat_id": str(self.chat_id), "photo": "attach://p0", "caption": caption[:1024]}
+            method = "sendPhoto"
+        else:
+            media = [{"type": "photo", "media": f"attach://p{i}"} for i in range(len(paths))]
+            if caption:
+                media[0]["caption"] = caption[:1024]
+            data = {"chat_id": str(self.chat_id), "media": json.dumps(media)}
+            method = "sendMediaGroup"
+        resp = await self.http.post(f"{self.base}/{method}", data=data, files=files)
+        body = resp.json()
+        if not body.get("ok"):
+            log.error("telegram %s failed: %s", method, body)
+            raise RuntimeError(f"Telegram {method} failed: {body.get('description')}")
 
     async def send_to(self, chat_id: int | str, text: str) -> None:
         """Ответ в произвольный чат: нужен только для /chatid, пока TELEGRAM_CHAT_ID ещё не задан."""
