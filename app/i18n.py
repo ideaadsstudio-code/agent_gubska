@@ -107,6 +107,13 @@ STRINGS: dict[str, dict[str, str]] = {
     "updated": {"ru": "обновлена", "en": "updated"},
     "mode_is": {"ru": "режим", "en": "mode"},
     "sub_failed": {"ru": "(подписка на сообщения не удалась, см. алерт)", "en": "(webhook subscription failed, see alert)"},
+    "none_title": {"ru": "Instagram не подключён", "en": "No Instagram account connected"},
+    "none_connected": {"ru": "Мы находим Instagram через Facebook-страницу, к которой он привязан. Нажмите «+ Подключить страницы» "
+                             "ещё раз и в окне Meta отметьте и аккаунт Instagram, и Facebook-страницу, к которой он привязан "
+                             "(в Instagram: Редактировать профиль → Страница). Если отметить только Instagram, подключать нечего.",
+                       "en": "We find the Instagram account through the Facebook Page it is linked to. Click “+ Connect Pages” "
+                             "again and, in the Meta window, select both the Instagram account and the Facebook Page it is "
+                             "linked to (in Instagram: Edit profile → Page). Selecting only the Instagram account is not enough."},
     "no_pages": {"ru": "Страниц не выбрано", "en": "No Pages selected"},
     "done_hint": {"ru": "Откройте панель аккаунтов, чтобы включить бота, задать Telegram-группу и базу знаний.",
                   "en": "Open the accounts panel to turn on the assistant, set the Telegram group and the knowledge base."},

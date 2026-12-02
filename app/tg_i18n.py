@@ -68,7 +68,7 @@ EN: dict[str, str] = {
     "Диалог ваш, черновик не отправлен": "It's yours; the draft was not sent",
     "Неизвестное действие": "Unknown action",
     # подключение страниц
-    "🔗 Подключение страниц: обработано {n}.": "🔗 Pages connected: {n} processed.",
+    "🔗 Подключение страниц: обработано {n}, подключено {c}.": "🔗 Pages processed: {n}, connected: {c}.",
 }
 
 

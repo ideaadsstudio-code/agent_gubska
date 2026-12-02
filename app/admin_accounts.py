@@ -180,6 +180,7 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
             await service.alert(f"Подключение страниц не удалось: {esc(e)}")
             return done_page(request, lg, t(lg, "error_title"), esc(e), warn=True)
         lines = []
+        connected = 0
         for p in pages:
             ig = p.get("instagram_business_account") or {}
             if not ig.get("id"):
@@ -195,11 +196,13 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
             sub = "" if ok else f" <span class='warn'>{t(lg, 'sub_failed')}</span>"
             lines.append(f"<li><b>{esc(acc.label)}</b> — {esc(p.get('name'))}: {state_txt}, {t(lg, 'mode_is')} "
                          f"«{t(lg, 'mode_' + acc.mode)}»{sub}</li>")
+            connected += 1
         who = " (Meta reviewer)" if role == ui.REVIEWER else ""
-        await service.notice(tr("🔗 Подключение страниц: обработано {n}.", n=len(pages)) + who)
+        await service.notice(tr("🔗 Подключение страниц: обработано {n}, подключено {c}.", n=len(pages), c=connected) + who)
         items = "".join(lines) or f"<li>{t(lg, 'no_pages')}</li>"
-        return done_page(request, lg, t(lg, "done_title"),
-                         f"<ul class='list'>{items}</ul><p class='muted'>{t(lg, 'done_hint')}</p>")
+        hint = t(lg, "done_hint") if connected else f"<span class='warn'>{t(lg, 'none_connected')}</span>"
+        return done_page(request, lg, t(lg, "done_title") if connected else t(lg, "none_title"),
+                         f"<ul class='list'>{items}</ul><p class='muted'>{hint}</p>")
 
     # ------------------------------------------------------------------ панель
     @router.get("/admin/accounts", response_class=HTMLResponse)

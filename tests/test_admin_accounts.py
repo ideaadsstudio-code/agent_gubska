@@ -226,3 +226,15 @@ def test_kb_page_has_sample_button(env, settings, monkeypatch):
     with TestClient(app) as c:
         page = c.get("/admin/accounts/1/kb", params={"token": "adm"}).text
     assert 'id="sample"' in page and "Demo Tattoo Studio" in page
+
+
+def test_page_without_instagram_explains_what_to_select(env, settings, monkeypatch):
+    import test_admin_accounts as me
+
+    monkeypatch.setattr(me, "PAGES", {"data": [{"id": "p9", "name": "Vladyslav Ideaads", "access_token": "PT9"}]})
+    app, _, _ = make(env, settings, monkeypatch)
+    with TestClient(app) as c:
+        state = start_state(c)
+        page = c.get("/connect/callback", params={"state": state, "code": "ok", "lang": "en"}).text
+    assert "Instagram не подключён" in page or "No Instagram account connected" in page
+    assert any("подключено 0" in t for t in env.tg.texts())
