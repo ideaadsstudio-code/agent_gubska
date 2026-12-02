@@ -71,7 +71,8 @@ ANTHROPIC_API_KEY, IG_APP_SECRET (App secret приложения ideaads), IG_A
 История диалога для модели только дописывается: не менять system, tools и прошлые сообщения, события между ходами передавать заметками.
 
 ## Следующий шаг
-Блокер для реальных клиентов: App Review (см. «Meta: важно»). Сделано: бизнес верифицирован, пакет заявки v2, /connect, английская админка. Осталось: конфигурация Facebook Login for Business (FB_LOGIN_CONFIG_ID) и Valid OAuth Redirect URI /connect/callback → подключить страницы через /connect → Tech Provider в Dashboard → видео по сценарию → заявка.
+App Review ПОДАН 02.12.2026 (статус «Review in progress», Meta пишет: обычно до 20 дней): pages_show_list, pages_manage_metadata, business_management, instagram_manage_messages, pages_read_engagement, public_profile, instagram_basic. Путь: приложение для других бизнесов, custom inbox = No (автоответ + эскалация «human»). Видео app_review_v4.mp4 (4:01, 7 шагов с подписями). Проверяющие входят на /login по REVIEWER_TOKEN, подключают свою страницу через /connect. Пока идёт проверка: не менять REVIEWER_TOKEN, адрес сервиса и тестовую страницу проверяющего (режим «Бот отвечает», «Отправлять сразу»); следить за info@ideaads.biz и Alert Inbox. Display name в Meta остаётся «ideaads» до одобрения (так в видео).
+После одобрения: Display name → IdeAAds, TELEGRAM_LANG вернуть ru, подключить студии через /connect, отключить тестовую страницу проверяющего.
 Бот работает на tattoo.by.gubska с тестировщиками (27.11.2026). Анализ переписки через API упирается в таймауты Meta; запасной путь — ZIP-выгрузка на /admin/analysis.
 TELEGRAM_LANG=en — карточки и кнопки Telegram на английском (app/tg_i18n.py; сводки и алерты остаются на русском), включать на время видео.
 Предложено, не сделано: подробная статистика (скорость первого ответа, записи, забытые диалоги), анализ переписки по выбранному аккаунту, Messenger и WhatsApp позже (отдельные разрешения и App Review).
