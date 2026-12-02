@@ -241,6 +241,20 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
             tg_field = "" if role == ui.REVIEWER else (
                 f"<label>{t(lg, 'tg_group')}<input type='text' name='telegram_chat_id' value='{esc(group)}' "
                 f"placeholder='{t(lg, 'tg_placeholder')}'></label>")
+            ib_raw = db.kv_get(f"ice_breakers_status:{acc.id}")
+            ib = json.loads(ib_raw) if ib_raw else {}
+            ib_note = ""
+            if acc.ice_breakers:
+                when = time.strftime("%d.%m %H:%M UTC", time.gmtime(ib.get("at", 0))) if ib else ""
+                if ib.get("status") == "set":
+                    ib_note = f"<span class='ok'>{t(lg, 'ib_set', when=when)}</span>"
+                elif ib.get("status") == "error":
+                    ib_note = f"<span class='warn'>{t(lg, 'ib_error', when=when)}: {esc(ib.get('error', ''))}</span>"
+                elif acc.mode != "bot":
+                    ib_note = f"<span class='muted'>{t(lg, 'ib_wait')}</span>"
+                else:
+                    ib_note = f"<span class='muted'>{t(lg, 'ib_unknown')}</span>"
+            ib_line = f"<p class='small' style='margin:10px 0 0'>{ib_note}</p>" if ib_note else ""
             confirm_text = json.dumps(t(lg, "disconnect_confirm", label=acc.label)).replace("</", "<\\/")
             disconnect = "" if acc.id == 1 else (
                 f"<form method='post' action='/admin/accounts/{acc.id}/disconnect' "
@@ -263,7 +277,7 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
 </form>
 <div class="row-between"><p class="small" style="margin:0">{t(lg, 'kb')}: {kb_state} · <a href="/admin/accounts/{acc.id}/kb">{t(lg, 'edit')}</a></p>
 {disconnect}</div>
-{warn}</div>""")
+{ib_line}{warn}</div>""")
         empty = t(lg, "no_accounts_reviewer" if role == ui.REVIEWER else "no_accounts")
         sub = t(lg, "accounts_sub_reviewer" if role == ui.REVIEWER else "accounts_sub")
         hint = "" if role == ui.REVIEWER else f"<p class='muted small'>{t(lg, 'chatid_hint')}</p>"
@@ -297,8 +311,10 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
         assert new
         if mode != "off" and acc.mode == "off" and acc.page_token:
             await service.subscribe_account(new)
+        ib_state = json.loads(db.kv_get(f"ice_breakers_status:{account_id}") or "{}").get("status")
         if new.page_token and (new.ice_breakers != acc.ice_breakers or
-                               (new.ice_breakers and (new.mode == "bot") != (acc.mode == "bot"))):
+                               (new.ice_breakers and (new.mode == "bot") != (acc.mode == "bot")) or
+                               (new.ice_breakers and new.mode == "bot" and ib_state != "set")):
             await service.apply_ice_breakers(new)
         return RedirectResponse("/admin/accounts", status_code=303)
 

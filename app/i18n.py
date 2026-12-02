@@ -48,6 +48,13 @@ STRINGS: dict[str, dict[str, str]] = {
     "replies_auto": {"ru": "Отправлять сразу", "en": "Send automatically"},
     "ice_breakers": {"ru": "Кнопки быстрых вопросов в Direct", "en": "Ice breaker buttons in Direct"},
     "reviewer_tag": {"ru": "подключил проверяющий Meta", "en": "connected by a Meta reviewer"},
+    "ib_set": {"ru": "Кнопки быстрых вопросов отправлены в Meta ({when}). Видны в приложении Instagram в новом диалоге.",
+               "en": "Ice breakers sent to Meta ({when}). They show in the Instagram app in a new conversation."},
+    "ib_error": {"ru": "Meta не приняла кнопки быстрых вопросов ({when})", "en": "Meta rejected the ice breakers ({when})"},
+    "ib_wait": {"ru": "Кнопки быстрых вопросов появятся, когда включите «Бот отвечает».",
+                "en": "Ice breakers will be set when the mode is “Assistant replies”."},
+    "ib_unknown": {"ru": "Кнопки ещё не отправлялись: снимите и снова поставьте галочку, нажмите «Сохранить».",
+                   "en": "Ice breakers have not been sent yet: untick and tick the box again and click Save."},
     "disconnect": {"ru": "Отключить", "en": "Disconnect"},
     "disconnect_confirm": {"ru": "Отключить {label}? Бот перестанет получать сообщения, а переписка, статистика и "
                                  "настройки этой страницы будут удалены. Подключить снова можно через «Подключение».",

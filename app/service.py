@@ -1191,11 +1191,17 @@ class Service:
         try:
             if acc.ice_breakers and acc.mode == "bot":
                 await self.ig.set_ice_breakers(samples.ICE_BREAKERS)
+                status = "set"
             else:
                 await self.ig.clear_ice_breakers()
+                status = "cleared"
+            log.info("account #%s: ice breakers %s", acc.id, status)
+            self.db.kv_set(f"ice_breakers_status:{acc.id}", json.dumps({"status": status, "at": self.clock()}))
             return True
         except Exception as e:
             log.exception("ice breakers failed for account %s", acc.id)
+            self.db.kv_set(f"ice_breakers_status:{acc.id}",
+                           json.dumps({"status": "error", "at": self.clock(), "error": str(e)[:300]}))
             await self.alert(f"Не удалось обновить кнопки быстрых вопросов у {esc(acc.label)}: {esc(e)}")
             return False
         finally:
