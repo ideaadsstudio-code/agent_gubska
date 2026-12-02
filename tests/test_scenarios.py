@@ -606,3 +606,20 @@ def test_ice_breaker_postback_is_a_tattoo_message():
     assert len(events) == 1
     ev = events[0]
     assert ev.kind == "message" and ev.text == "How much does a tattoo cost?" and ev.from_ad
+
+
+async def test_message_unsent_while_generating_is_not_answered(env, settings):
+    settings.approval_mode = False
+    env.claude.queue(msg(text("Prices start at £150.")))
+    original = env.service.agent.respond
+
+    async def respond_and_unsend(*a, **kw):
+        result = await original(*a, **kw)
+        # Пока модель «думала», клиент отменил отправку.
+        await env.service.handle_instagram(env.payload(mid="m_race", deleted=True))
+        return result
+
+    env.service.agent.respond = respond_and_unsend
+    await env.client_says("my secret question", mid="m_race")
+    assert env.ig.sent == []
+    assert "my secret question" not in json.dumps(env.conv().llm_history)

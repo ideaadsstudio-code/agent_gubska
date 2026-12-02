@@ -518,6 +518,16 @@ class Service:
             self.db.mark_processed(ids)
             await self._record_usage(conversation_id, result)
 
+            # Клиент мог отменить отправку, пока модель готовила ответ: такой ответ не отправляем,
+            # а текст удалённого сообщения убираем и из только что дописанной истории.
+            gone = [r for r in rows if not self.db.one("SELECT id FROM messages WHERE id = ?", (r["id"],))]
+            if gone:
+                self._redact(conversation_id, self._file_ids(gone), [r["text"] for r in gone if r["text"]])
+                self.db.add_note(conversation_id, "The client unsent their message before your reply was sent, "
+                                                  "so your reply was NOT sent.")
+                log.info("dialog #%s: client unsent a message during generation, reply dropped", conversation_id)
+                return
+
             reply = result.reply_text
             if not reply and escalated["done"]:
                 reply = language.pick(language.HANDOFF_ACK, lang)
