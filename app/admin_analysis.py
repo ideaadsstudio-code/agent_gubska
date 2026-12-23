@@ -50,20 +50,42 @@ def threads_from_api(conversations: list[dict], owner_id: str, owner_name: str) 
     return threads
 
 
+async def receive_zip(request: Request, settings: Settings) -> tuple[Path, int]:
+    """Принимает архив потоком во временный файл рядом с базой. Удаляет его тот, кто разбирает."""
+    path = Path(settings.db_path).parent / f"upload-{secrets.token_hex(8)}.zip"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    size = 0
+    try:
+        with path.open("wb") as f:
+            async for chunk in request.stream():
+                size += len(chunk)
+                if size > MAX_UPLOAD_BYTES:
+                    raise HTTPException(status_code=413, detail="Файл больше 2 ГБ: выгрузите только сообщения, низкое качество медиа")
+                f.write(chunk)
+        if size == 0:
+            raise HTTPException(status_code=400, detail="Пустой файл")
+    except BaseException:
+        path.unlink(missing_ok=True)
+        raise
+    return path, size
+
+
 class AnalysisRunner:
+    state_key = STATE_KEY
+
     def __init__(self, settings: Settings, service: Service):
         self.settings = settings
         self.service = service
         self.running = False
 
     def state(self) -> dict[str, Any]:
-        raw = self.service.db.kv_get(STATE_KEY)
+        raw = self.service.db.kv_get(self.state_key)
         return json.loads(raw) if raw else {"status": "idle"}
 
     def save(self, **fields: Any) -> None:
         state = self.state()
         state.update(fields, updated_at=time.time())
-        self.service.db.kv_set(STATE_KEY, json.dumps(state, ensure_ascii=False))
+        self.service.db.kv_set(self.state_key, json.dumps(state, ensure_ascii=False))
 
     async def run(self, max_conversations: int, max_usd: float) -> None:
         """Источник — переписка через API Instagram."""
@@ -91,9 +113,12 @@ class AnalysisRunner:
             owner = find_owner(threads)
             threads = [t for t in threads if t.messages]
             threads.sort(key=lambda t: t.messages[-1].ts, reverse=True)
-            return threads[:max_conversations], owner
+            return self.select(threads)[:max_conversations], owner
 
         await self._run(load, max_usd, source="export")
+
+    def select(self, threads: list[Thread]) -> list[Thread]:
+        return threads
 
     async def _run(self, load, max_usd: float, source: str) -> None:
         if self.running:
@@ -110,18 +135,7 @@ class AnalysisRunner:
                 return
             client = self.service.agent.client
             classifier = self.service.classifier or TopicClassifier(client, self.settings.classifier_model)
-            result = await analyze_threads(threads, owner_name, client, classifier,
-                                           progress=lambda m: self.save(step=m), model=model)
-            if result["cost_usd"]:
-                self.service.db.record_usage(None, f"{model} (analysis)", 0, 0, 0, 0, result["cost_usd"])
-            self.save(status="done", step="Готово", finished_at=time.time(), **{
-                k: result.get(k) for k in ("tattoo", "personal", "personal_contacts", "batches", "cost_usd",
-                                           "knowledge_base", "style_guide", "test_cases")
-            })
-            await self.service.alert(
-                f"📚 Анализ переписки @{esc(owner_name)} готов: тату-диалогов {result['tattoo']}, "
-                f"прочих {result['personal']}, потрачено ${result['cost_usd']:.2f}. Черновики на странице /admin/analysis."
-            )
+            await self.process(threads, owner_name, client, classifier, model)
         except Exception as e:
             log.exception("analysis failed")
             detail = f"{type(e).__name__}: {e}" if str(e) else type(e).__name__
@@ -129,6 +143,20 @@ class AnalysisRunner:
             await self.service.alert(f"Анализ переписки не удался: {esc(detail)}")
         finally:
             self.running = False
+
+    async def process(self, threads: list[Thread], owner_name: str, client: Any, classifier: TopicClassifier, model: str) -> None:
+        result = await analyze_threads(threads, owner_name, client, classifier,
+                                       progress=lambda m: self.save(step=m), model=model)
+        if result["cost_usd"]:
+            self.service.db.record_usage(None, f"{model} (analysis)", 0, 0, 0, 0, result["cost_usd"])
+        self.save(status="done", step="Готово", finished_at=time.time(), **{
+            k: result.get(k) for k in ("tattoo", "personal", "personal_contacts", "batches", "cost_usd",
+                                       "knowledge_base", "style_guide", "test_cases")
+        })
+        await self.service.notice(
+            f"📚 Анализ переписки @{esc(owner_name)} готов: тату-диалогов {result['tattoo']}, "
+            f"прочих {result['personal']}, потрачено ${result['cost_usd']:.2f}. Черновики на странице /admin/analysis."
+        )
 
 
 def build_router(settings: Settings, service: Service) -> APIRouter:
@@ -215,22 +243,7 @@ document.getElementById("up").onclick = () => {{
         ui.require(request, settings, token)
         if runner.running:
             raise HTTPException(status_code=409, detail="Анализ уже идёт")
-        path = Path(settings.db_path).parent / f"upload-{secrets.token_hex(8)}.zip"
-        path.parent.mkdir(parents=True, exist_ok=True)
-        size = 0
-        try:
-            with path.open("wb") as f:
-                async for chunk in request.stream():
-                    size += len(chunk)
-                    if size > MAX_UPLOAD_BYTES:
-                        raise HTTPException(status_code=413, detail="Файл больше 2 ГБ: выгрузите только сообщения, низкое качество медиа")
-                    f.write(chunk)
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
-        if size == 0:
-            path.unlink(missing_ok=True)
-            raise HTTPException(status_code=400, detail="Пустой файл")
+        path, size = await receive_zip(request, settings)
         service._spawn(runner.run_export(path, max(10, min(max_conversations, 2000)), max(1.0, min(max_usd, 200.0))))
         return {"ok": True, "bytes": size}
 

@@ -275,7 +275,8 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
 <label class="check"><span><input type="checkbox" name="ice_breakers" value="1"{' checked' if acc.ice_breakers else ''}> {t(lg, 'ice_breakers')}</span></label>
 <div><button type="submit">{t(lg, 'save')}</button></div>
 </form>
-<div class="row-between"><p class="small" style="margin:0">{t(lg, 'kb')}: {kb_state} · <a href="/admin/accounts/{acc.id}/kb">{t(lg, 'edit')}</a></p>
+<div class="row-between"><p class="small" style="margin:0">{t(lg, 'kb')}: {kb_state} · <a href="/admin/accounts/{acc.id}/kb">{t(lg, 'edit')}</a>
+ · <a href="/admin/inbox?account={acc.id}">{t(lg, 'inbox')}</a> · <a href="/admin/accounts/{acc.id}/page">{t(lg, 'pg_link')}</a></p>
 {disconnect}</div>
 {ib_line}{warn}</div>""")
         empty = t(lg, "no_accounts_reviewer" if role == ui.REVIEWER else "no_accounts")
@@ -329,6 +330,57 @@ def build_router(settings: Settings, service: Service, fb: FacebookConnect | Non
             raise HTTPException(status_code=400, detail=t(lang_of(request), "disconnect_main"))
         await service.disconnect_account(acc)
         return RedirectResponse("/admin/accounts", status_code=303)
+
+    @router.get("/admin/accounts/{account_id}/page", response_class=HTMLResponse)
+    async def facebook_page(account_id: int, request: Request):
+        """Facebook-страница студии: кто подключён и что публикует. Читаем при открытии, не сохраняем."""
+        if (r := ui.guard(request, settings, BOTH)) is not None:
+            return r
+        role = ui.role_of(request, settings) or ui.ADMIN
+        lg = lang_of(request)
+        acc = db.get_account(account_id)
+        if not visible(acc, role):
+            raise HTTPException(status_code=404)
+        assert acc
+        back = f"<p><a href='/admin/accounts'>{t(lg, 'back_to_accounts')}</a></p>"
+        try:
+            page = await service.page_overview(acc)
+        except Exception as e:
+            log.exception("page overview failed for account %s", acc.id)
+            return ui.page(request, t(lg, "pg_link"), f"<div class='head'><h1>{esc(acc.page_name or acc.label)}</h1></div>"
+                           f"<div class='card'><p class='warn' style='margin:0'>{t(lg, 'pg_error')}: {esc(e)}</p></div>{back}",
+                           active="accounts", role=role)
+
+        def link(url: str | None, text: str) -> str:
+            # В href только адреса Facebook: содержимое публикаций приходит извне.
+            ok = str(url or "").startswith("https://")
+            return f"<a href='{html.escape(str(url), quote=True)}' target='_blank' rel='noopener noreferrer'>{text}</a>" if ok else ""
+
+        def img(url: str | None, style: str) -> str:
+            ok = str(url or "").startswith("https://")
+            return (f"<img src='{html.escape(str(url), quote=True)}' alt='' referrerpolicy='no-referrer' "
+                    f"loading='lazy' style='{style}'>") if ok else ""
+
+        picture = ((page.get("picture") or {}).get("data") or {}).get("url")
+        followers = page.get("followers_count")
+        meta = " · ".join(x for x in (
+            esc(page.get("category") or ""), f"{followers} {t(lg, 'pg_followers')}" if followers is not None else "",
+            f"ID {esc(page.get('id') or '')}") if x)
+        posts = "".join(
+            f"<div class='card' style='margin:0'>{img(p.get('full_picture'), 'width:100%;height:180px;object-fit:cover;border-radius:10px;margin-bottom:10px')}"
+            f"<p class='small muted' style='margin:0 0 6px'>{esc(str(p.get('created_time') or '')[:10])}</p>"
+            f"<p style='white-space:pre-wrap;overflow-wrap:anywhere'>{esc(str(p.get('message') or '')[:400])}</p>"
+            f"<p class='small' style='margin:0'>{link(p.get('permalink_url'), t(lg, 'pg_open'))}</p></div>"
+            for p in page.get("posts", []))
+        grid = (f"<div style='display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px;margin-bottom:20px'>{posts}</div>"
+                if posts else f"<div class='card muted'>{t(lg, 'pg_no_posts')}</div>")
+        about = f"<p style='margin:14px 0 0'>{esc(page['about'])}</p>" if page.get("about") else ""
+        return ui.page(request, t(lg, "pg_link"), f"""<div class="head"><div><h1>{t(lg, 'pg_link')}</h1>
+<p class="sub">{t(lg, 'pg_sub')}</p></div></div>
+<div class="card"><div class="acc" style="margin:0">{img(picture, 'width:64px;height:64px;border-radius:14px') or "<div class='avatar'>F</div>"}
+<div><div class="acc-name">{esc(page.get('name') or acc.page_name or '')}</div><div class="acc-meta">{meta}</div>
+<div class="acc-meta">{t(lg, 'pg_linked')}: {esc(acc.label)}</div></div>{link(page.get('link'), t(lg, 'pg_open'))}</div>{about}</div>
+<h2>{t(lg, 'pg_posts')}</h2>{grid}{back}""", active="accounts", role=role)
 
     @router.get("/admin/accounts/{account_id}/kb", response_class=HTMLResponse)
     async def kb_page(account_id: int, request: Request):

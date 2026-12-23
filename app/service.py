@@ -348,7 +348,7 @@ class Service:
         # Своё эхо узнаём по тексту недавних исходящих бота. По номеру нельзя: эхо может прийти раньше,
         # чем API вернул номер, а при подключении через Facebook-страницу номер эха бывает другим.
         own = self.db.one(
-            "SELECT id, mid FROM messages WHERE conversation_id = ? AND author = 'bot' AND echo_mid IS NULL "
+            "SELECT id, mid FROM messages WHERE conversation_id = ? AND author IN ('bot', 'manager') AND echo_mid IS NULL "
             "AND text = ? AND created_at >= ? ORDER BY id LIMIT 1",
             (conv.id, ev.text, self.clock() - 600),
         )
@@ -375,7 +375,9 @@ class Service:
             self.learner.record(conv.id, "replaced" if pending else "manual", ev.text,
                                 pending["text"] if pending else None)
         ts = ev.timestamp or self.clock()
-        self.db.add_message(conv.id, "manager", ev.text, mid=ev.mid, attachments=ev.attachments, created_at=ts)
+        row_id = self.db.add_message(conv.id, "manager", ev.text, mid=ev.mid, attachments=ev.attachments, created_at=ts)
+        # Это уже эхо: помечаем, чтобы следующее такое же сообщение не приняли за подтверждение этого.
+        self.db.execute("UPDATE messages SET echo_mid = ? WHERE id = ?", (ev.mid, row_id))
         self.db.update_conversation(conv.id, last_activity_at=ts)
         self.db.add_note(conv.id, f"The studio manager wrote to the client: «{ev.text or '[attachment]'}»")
         await self._supersede_drafts(conv.id, "the manager replied to the client directly")
@@ -547,6 +549,13 @@ class Service:
                 log.info("dialog #%s: client unsent a message during generation, reply dropped", conversation_id)
                 return
 
+            fresh = self.db.get_conversation(conversation_id)
+            if fresh and fresh.status == "manager" and not escalated["done"]:
+                # Пока модель писала, человек ответил сам или забрал диалог: второй ответ клиенту не нужен.
+                self.db.add_note(conversation_id, "A manager took over while you were writing, so your reply was NOT sent.")
+                log.info("dialog #%s: manager took over during generation, reply dropped", conversation_id)
+                return
+
             reply = result.reply_text
             if not reply and escalated["done"]:
                 reply = language.pick(language.HANDOFF_ACK, lang)
@@ -713,18 +722,69 @@ class Service:
             return acc.review_drafts
         return self.settings.approval_mode
 
-    async def send_to_client(self, conversation_id: int, text: str, author: str = "bot") -> bool:
+    async def panel_action(self, conversation_id: int, action: str, obj_id: int) -> str:
+        """Те же действия, что у кнопок в Telegram, но из панели: в контексте аккаунта этого диалога."""
+        conv = self.db.get_conversation(conversation_id)
+        assert conv
+        token = _current_account.set(conv.account_id)
+        try:
+            return await self._run_action(action, obj_id, tr("Сотрудник (панель)"))
+        finally:
+            _current_account.reset(token)
+
+    def window_open(self, conv: Conversation) -> bool:
+        """Прошло ли меньше 24 часов с последнего сообщения клиента (правило Meta)."""
+        return bool(conv.last_client_msg_at) and \
+            self.clock() - conv.last_client_msg_at <= self.settings.reply_window_hours * 3600
+
+    async def send_as_manager(self, conversation_id: int, text: str) -> str:
+        """Ответ сотрудника из панели («Диалоги»). Возвращает "" или код ошибки: empty, closed, failed.
+        Действует так же, как ответ менеджера из Instagram: бот в этом диалоге встаёт на паузу."""
+        text = text.strip()
+        conv = self.db.get_conversation(conversation_id)
+        if not text or conv is None:
+            return "empty"
+        if not self.window_open(conv):
+            return "closed"
+        was_paused = conv.status == "manager"
+        # Пауза до отправки: если бот как раз готовит ответ, он его не отправит.
+        self.db.update_conversation(conv.id, status="manager")
+        token = _current_account.set(conv.account_id)
+        try:
+            pending = self.db.one(
+                "SELECT text FROM drafts WHERE conversation_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1", (conv.id,))
+            if not await self.send_to_client(conv.id, text, author="human", stored_as="manager"):
+                if not was_paused:
+                    self.db.update_conversation(conv.id, status="bot")
+                return "failed"
+            if self.learner:
+                self.learner.record(conv.id, "replaced" if pending else "manual", text, pending["text"] if pending else None)
+            self.db.add_note(conv.id, f"The studio manager wrote to the client: «{text}»")
+            await self._supersede_drafts(conv.id, "the manager replied to the client directly")
+            if not was_paused:
+                await self._tg_send(
+                    tr("✋ Менеджер ответил клиенту {who} из панели. Бот на паузе в этом диалоге.", who=self._who(conv)),
+                    conversation_buttons(conv.id))
+            return ""
+        finally:
+            _current_account.reset(token)
+
+    async def send_to_client(self, conversation_id: int, text: str, author: str = "bot", stored_as: str = "bot") -> bool:
         conv = self.db.get_conversation(conversation_id)
         assert conv
         now = self.clock()
-        window = self.settings.reply_window_hours * 3600
-        if not conv.last_client_msg_at or now - conv.last_client_msg_at > window:
+        if not self.window_open(conv):
             await self.alert(f"Окно 24 ч для {self._who(conv)} закрыто, сообщение не отправлено. Бот не пишет первым.")
             return False
         try:
             for chunk in split_text(text):
-                row_id = self.db.add_message(conversation_id, "bot", chunk, created_at=now, processed=True)
-                mid = await self.ig.send_text(conv.ig_user_id, chunk)
+                row_id = self.db.add_message(conversation_id, stored_as, chunk, created_at=now, processed=True)
+                try:
+                    mid = await self.ig.send_text(conv.ig_user_id, chunk)
+                except Exception:
+                    # Не доставлено: не показываем в переписке то, чего клиент не получал.
+                    self.db.execute("DELETE FROM messages WHERE id = ?", (row_id,))
+                    raise
                 self.db.log_activity(conv.account_id, conv.ig_user_id, author, now)
                 if mid:
                     self.db.execute("UPDATE messages SET mid = ? WHERE id = ? AND mid IS NULL", (mid, row_id))
@@ -1219,6 +1279,13 @@ class Service:
             self.db.kv_set(f"disconnected_ig:{acc.ig_id}", str(self.clock()))
         log.info("account #%s disconnected, data deleted", acc.id)
         await self.notice(tr("🔌 {label} отключён, данные удалены.", label=esc(acc.label)))
+
+    async def page_overview(self, acc: Account) -> dict[str, Any]:
+        token = _current_account.set(acc.id)
+        try:
+            return await self.ig.page_overview()
+        finally:
+            _current_account.reset(token)
 
     async def apply_ice_breakers(self, acc: Account) -> bool:
         """Кнопки быстрых вопросов в Direct студии: включены и бот отвечает — ставим, иначе убираем."""

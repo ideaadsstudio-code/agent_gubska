@@ -226,6 +226,22 @@ class InstagramClient:
             log.warning("could not check conversation history for %s", user_id)
             return None
 
+    async def page_overview(self) -> dict[str, Any]:
+        """Facebook-страница студии: название, фото, подписчики и последние публикации (pages_read_engagement).
+        Показываем в панели, чтобы было видно, что подключена та страница. Ничего не сохраняем."""
+        headers = {"Authorization": f"Bearer {self._token()}"}
+        resp = await self.http.get(
+            f"{self.base}/me",
+            params={"fields": "id,name,category,about,followers_count,link,picture.type(large){url}"}, headers=headers)
+        self._raise_clean(resp, "Данные страницы")
+        page = resp.json()
+        resp = await self.http.get(
+            f"{self.base}/me/posts",
+            params={"fields": "id,message,created_time,full_picture,permalink_url", "limit": "9"}, headers=headers)
+        self._raise_clean(resp, "Публикации страницы")
+        page["posts"] = resp.json().get("data", [])
+        return page
+
     async def set_ice_breakers(self, items: list[tuple[str, str]]) -> None:
         """Кнопки быстрых вопросов в Direct студии (Messenger Profile API, platform=instagram)."""
         resp = await self.http.post(

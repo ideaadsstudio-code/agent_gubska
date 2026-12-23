@@ -22,6 +22,8 @@ from .instagram import InstagramClient, verify_signature
 from .learning import Learner
 from .admin_accounts import build_router as build_admin_accounts
 from .admin_analysis import build_router as build_admin_analysis
+from .admin_inbox import build_router as build_admin_inbox
+from .admin_review import build_router as build_admin_review
 from .ig_auth import build_router as build_ig_auth
 from .playground import build_router as build_playground
 from .service import Service
@@ -30,7 +32,7 @@ from .telegram import TelegramClient, esc
 
 log = logging.getLogger(__name__)
 
-POLICY_DATE = "2 December 2026"  # менять при каждой правке текста политики
+POLICY_DATE = "23 December 2026"  # менять при каждой правке текста политики
 
 
 def build_service(settings: Settings) -> Service:
@@ -97,6 +99,8 @@ def create_app(settings: Settings | None = None, service: Service | None = None,
     app.include_router(build_ig_auth(settings, service))
     app.include_router(build_admin_analysis(settings, service))
     app.include_router(build_admin_accounts(settings, service))
+    app.include_router(build_admin_inbox(settings, service))
+    app.include_router(build_admin_review(settings, service))
 
     if settings.playground_token and not settings.playground_token.isalnum():
         log.warning("PLAYGROUND_TOKEN лучше задавать только из букв и цифр: спецсимволы ломаются в адресе страницы.")
@@ -274,7 +278,12 @@ staff who use our service, we are the controller.</p>
 <p><b>People who message a connected studio:</b> Instagram-scoped ID, username, the content of messages, including images
 you send, and booking details you choose to share (tattoo idea, size, placement, style, preferred dates, name).</p>
 <p><b>Studio staff:</b> the Facebook user ID of the person who connects a studio's Page, the list of Pages they grant
-us access to, the Page and Instagram account IDs, names and usernames, and Page access tokens.</p>
+us access to, the Page and Instagram account IDs, names and usernames, and Page access tokens.
+The Page's public profile and recent posts are shown to staff in our dashboard so they can check that the right Page is
+connected; we load them from Facebook when the screen is opened and do not store them.</p>
+<p><b>Exports:</b> a studio may give us an export of its own Instagram conversations to review how it replies to clients.
+We remove names, usernames and contact details before the text is analysed, leave out personal conversations and delete the
+file right after it is read; only the resulting report is kept.</p>
 <p><b>Usage data:</b> technical logs and counts of messages and replies, used for statistics and to keep the service running.
 They do not contain message text.</p>
 <p>We do not ask for card numbers, identity documents or health information, and we ask you not to send them in chat.</p>

@@ -132,9 +132,10 @@ background:var(--accent-soft);color:var(--accent);font-weight:700}
 .card{padding:16px}.hero{padding:32px 0 8px}}
 """
 
-NAV = (("accounts", "/admin/accounts", "nav_accounts"), ("connect", "/connect", "nav_connect"),
+NAV = (("accounts", "/admin/accounts", "nav_accounts"), ("inbox", "/admin/inbox", "nav_inbox"),
+       ("connect", "/connect", "nav_connect"), ("review", "/admin/review", "nav_review"),
        ("analysis", "/admin/analysis", "nav_analysis"), ("playground", "/playground", "nav_playground"))
-REVIEWER_NAV = ("accounts", "connect")  # проверяющим Meta: только свои аккаунты и подключение
+REVIEWER_NAV = ("accounts", "inbox", "connect")  # проверяющим Meta: только свои аккаунты, их диалоги и подключение
 ADMIN, REVIEWER = "admin", "reviewer"
 
 
@@ -331,7 +332,7 @@ def build_router(settings: Settings) -> APIRouter:
             fails[ip] = recent
             return login_page(request, nxt, t(lg, "login_wrong"), status=401)
         fails.pop(ip, None)
-        if role == REVIEWER and not nxt.startswith(("/admin/accounts", "/connect")):
+        if role == REVIEWER and not nxt.startswith(("/admin/accounts", "/admin/inbox", "/connect")):
             nxt = "/admin/accounts"
         return set_session(request, RedirectResponse(nxt, status_code=303), settings, role)
 

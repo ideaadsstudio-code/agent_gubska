@@ -55,6 +55,9 @@ EN: dict[str, str] = {
     "🗑 {who} удалил сообщение. Мы удалили его у себя, бот его больше не учитывает.":
         "🗑 {who} unsent a message. We deleted it from our records; the assistant no longer uses it.",
     "🔌 {label} отключён, данные удалены.": "🔌 {label} disconnected; its data was deleted.",
+    "✋ Менеджер ответил клиенту {who} из панели. Бот на паузе в этом диалоге.":
+        "✋ A manager replied to {who} from the dashboard. The assistant is paused in this conversation.",
+    "Сотрудник (панель)": "Staff (dashboard)",
     # ответы на нажатие кнопки
     "Это диалог другой студии": "This conversation belongs to another studio",
     "Диалог не найден": "Conversation not found",
